@@ -251,7 +251,7 @@ export async function useViews(db: Db, viewer: Viewer, rows: Use[]): Promise<Use
       org: org
         ? { slug: org.slug, name: org.name, avatarUrl: org.avatarUrl, coverColor: org.coverColor }
         : null,
-      madeBy: { name: names.get(u.madeBy) ?? 'Someone' },
+      madeBy: { name: names.get(u.madeBy) ?? 'A former member' },
       collections,
       createdAt: u.createdAt,
       updatedAt: u.updatedAt,
@@ -260,7 +260,9 @@ export async function useViews(db: Db, viewer: Viewer, rows: Use[]): Promise<Use
         ? {
             needsClaim: needsClaim(u, managerRoles.get(u.managedBy)),
             managedBy:
-              u.managedBy === u.madeBy ? null : { name: names.get(u.managedBy) ?? 'Someone' },
+              u.managedBy === u.madeBy
+                ? null
+                : { name: names.get(u.managedBy) ?? 'A former member' },
             takenOverAt: u.takenOverAt,
           }
         : {}),
