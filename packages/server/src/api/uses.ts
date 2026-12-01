@@ -13,17 +13,26 @@
  *   GET    /api/accounts/:slug/used-by             an org's Used by, and its pins
  *   GET    /api/accounts/:slug/uses                Our uses: those made for the org (members)
  *   PUT    /api/accounts/:slug/pinned-uses         {pinned: [use id]} (owners and admins)
+ *   POST   /api/uses/:id/webhook/secret            rotate: a new secret, shown once
+ *   POST   /api/uses/:id/webhook/test              a signed ping, logged as a delivery
+ *   GET    /api/uses/:id/deliveries?limit
+ *   POST   /api/uses/:id/deliveries/:deliveryId/retry
  *
  * The body of a declaration:
  *
  *   {name, description?, link?, public?, org?: slug | null,
- *    collections: [{collection: "owner/slug", major?, minor?, patch?}]}
+ *    collections: [{collection: "owner/slug", major?, minor?, patch?}],
+ *    webhookUrl?: url | null, webhookEnabled?}
+ *
+ * A use's webhook (webhooks/uses.ts) is sent when one of its collections publishes a version
+ * of a kind it asked for (the major, minor, and patch flags, all false by default). Its
+ * secret comes back once, as `webhookSecret`, when the first URL is set or it's rotated.
  *
  * Declaring and managing take a session or an unscoped personal key (requireUser): a use
  * is made by a person. Each collection named must be one the caller can read, so a
  * declaration can't probe for private collections; listing one grants nothing.
  */
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, isNull } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
 
 import type { AppEnv } from '../app.js'
@@ -50,6 +59,7 @@ import {
   type Viewer,
   viewerOf,
 } from '../uses/uses.js'
+import { generateWebhookSecret, validateWebhookUrl } from '../webhooks/webhooks.js'
 import { isAdmin, jsonError, requireCollection } from './access.js'
 import { orgBySlug, requireUser } from './accounts.js'
 import { assetsOr503, AVATAR_MAX_BYTES, storeUploadedImage } from './avatars.js'
@@ -174,9 +184,74 @@ async function setCollections(c: Context<AppEnv>, useId: string, want: Map<strin
     await db.insert(schema.useCollections).values(rows.slice(i, i + 12))
 }
 
-async function viewOne(c: Context<AppEnv>, v: Viewer, id: string) {
-  const [u] = await c.var.ports.db.select().from(schema.uses).where(eq(schema.uses.id, id)).limit(1)
-  return (await useViews(c.var.ports.db, v, u ? [u] : []))[0] ?? null
+/**
+ * The webhook fields of a body: `webhookUrl` (a URL, or null for none) and
+ * `webhookEnabled`. Only what was given; the error response when one is wrong.
+ */
+function webhookFields(
+  c: Context<AppEnv>,
+  body: Body,
+): { webhookUrl?: string | null; webhookEnabled?: boolean } | Response {
+  const out: { webhookUrl?: string | null; webhookEnabled?: boolean } = {}
+  if (body.webhookUrl !== undefined) {
+    if (body.webhookUrl === null || body.webhookUrl === '') out.webhookUrl = null
+    else if (typeof body.webhookUrl !== 'string')
+      return jsonError(c, 422, 'webhookUrl must be a URL or null')
+    else {
+      const check = validateWebhookUrl(body.webhookUrl.trim(), allowInsecure(c))
+      if (!check.ok) return jsonError(c, 422, check.reason)
+      out.webhookUrl = check.url
+    }
+  }
+  if (body.webhookEnabled !== undefined) {
+    if (typeof body.webhookEnabled !== 'boolean')
+      return jsonError(c, 422, 'webhookEnabled must be true or false')
+    out.webhookEnabled = body.webhookEnabled
+  }
+  return out
+}
+
+const allowInsecure = (c: Context<AppEnv>) =>
+  c.var.config.deployment === 'dev' || c.var.config.deployment === 'test'
+
+/** The use as the viewer sees it, with its webhook's state for those who manage it. */
+async function viewOne(c: Context<AppEnv>, v: Viewer, id: string, extra: Body = {}) {
+  const { db } = c.var.ports
+  const [u] = await db.select().from(schema.uses).where(eq(schema.uses.id, id)).limit(1)
+  const view = (await useViews(db, v, u ? [u] : []))[0]
+  if (!u || !view) return null
+  if (!view.canManage) return view
+  const [last] = u.webhookUrl
+    ? await db
+        .select({ status: schema.useDeliveries.status })
+        .from(schema.useDeliveries)
+        .where(eq(schema.useDeliveries.useId, u.id))
+        .orderBy(desc(schema.useDeliveries.createdAt))
+        .limit(1)
+    : []
+  return {
+    ...view,
+    webhook: u.webhookUrl
+      ? {
+          url: u.webhookUrl,
+          enabled: u.webhookEnabled,
+          lastDeliveryAt: u.lastDeliveryAt,
+          lastStatus: last?.status ?? null,
+        }
+      : null,
+    ...extra,
+  }
+}
+
+/** The use, when the caller may manage it; otherwise the error response. */
+async function managedUse(c: Context<AppEnv>): Promise<{ u: Use; v: Viewer } | Response> {
+  const userId = requireUser(c, true)
+  if (userId instanceof Response) return userId
+  const v = await viewer(c)
+  const u = await loadUse(c, v)
+  if (u instanceof Response) return u
+  if (!canManageUse(v, u)) return jsonError(c, 403, 'You cannot change this use')
+  return { u, v }
 }
 
 export function useRoutes() {
@@ -212,6 +287,9 @@ export function useRoutes() {
     if (orgId instanceof Response) return orgId
     const cols = await resolveCollections(c, v, body.collections)
     if (cols instanceof Response) return cols
+    const hook = webhookFields(c, body)
+    if (hook instanceof Response) return hook
+    const secret = hook.webhookUrl ? generateWebhookSecret() : null
 
     const [u] = await c.var.ports.db
       .insert(schema.uses)
@@ -224,11 +302,15 @@ export function useRoutes() {
         link: link.value ?? null,
         public: body.public !== false,
         declaredIn: 'form',
+        webhookUrl: hook.webhookUrl ?? null,
+        webhookSecret: secret,
+        webhookEnabled: hook.webhookEnabled ?? true,
       })
       .returning()
     await setCollections(c, u!.id, cols)
     if (u!.link) await c.var.ports.jobs.enqueue({ type: 'uses.socialImage', useId: u!.id })
-    return c.json(await viewOne(c, v, u!.id), 201)
+    // The secret is shown this once; rotate it to see a new one.
+    return c.json(await viewOne(c, v, u!.id, secret ? { webhookSecret: secret } : {}), 201)
   })
 
   app.get('/api/uses/:id', async (c) => {
@@ -278,6 +360,16 @@ export function useRoutes() {
         return jsonError(c, 403, "Only the use's maker can take it out of the organization")
       if (orgId !== u.organizationId) set.organizationId = orgId
     }
+    const hook = webhookFields(c, body)
+    if (hook instanceof Response) return hook
+    let newSecret: string | null = null
+    if (hook.webhookUrl !== undefined) {
+      set.webhookUrl = hook.webhookUrl
+      if (hook.webhookUrl && !u.webhookSecret)
+        set.webhookSecret = newSecret = generateWebhookSecret()
+      if (!hook.webhookUrl) set.webhookSecret = null
+    }
+    if (hook.webhookEnabled !== undefined) set.webhookEnabled = hook.webhookEnabled
     let cols: Map<string, Flags> | null = null
     if (body.collections !== undefined) {
       const r = await resolveCollections(c, v, body.collections)
@@ -308,7 +400,96 @@ export function useRoutes() {
     if (set.link) await c.var.ports.jobs.enqueue({ type: 'uses.socialImage', useId: u.id })
     if (set.imageUrl === null && u.imageUrl && c.var.ports.publicAssets)
       await deleteOwnedAvatar(c.var.ports.publicAssets, useImageOwner(u.id), u.imageUrl)
-    return c.json(await viewOne(c, v, u.id))
+    return c.json(await viewOne(c, v, u.id, newSecret ? { webhookSecret: newSecret } : {}))
+  })
+
+  // A new secret, shown once; the old one stops signing at once.
+  app.post('/api/uses/:id/webhook/secret', async (c) => {
+    const m = await managedUse(c)
+    if (m instanceof Response) return m
+    if (!m.u.webhookUrl) return jsonError(c, 409, 'This use has no webhook')
+    const secret = generateWebhookSecret()
+    await c.var.ports.db
+      .update(schema.uses)
+      .set({ webhookSecret: secret, updatedAt: new Date() })
+      .where(eq(schema.uses.id, m.u.id))
+    return c.json({ ok: true, webhookSecret: secret })
+  })
+
+  // A signed ping, logged as a delivery.
+  app.post('/api/uses/:id/webhook/test', async (c) => {
+    const m = await managedUse(c)
+    if (m instanceof Response) return m
+    if (!m.u.webhookUrl) return jsonError(c, 409, 'This use has no webhook')
+    const [d] = await c.var.ports.db
+      .insert(schema.useDeliveries)
+      .values({
+        useId: m.u.id,
+        event: 'ping',
+        payload: {
+          event: 'ping',
+          use: { id: m.u.id, name: m.u.name },
+          collection: null,
+          version: null,
+          bumpType: null,
+          test: true,
+        },
+      })
+      .returning({ id: schema.useDeliveries.id })
+    await c.var.ports.jobs.enqueue({ type: 'uses.deliver', deliveryId: d!.id })
+    return c.json({ ok: true, deliveryId: d!.id })
+  })
+
+  app.get('/api/uses/:id/deliveries', async (c) => {
+    const m = await managedUse(c)
+    if (m instanceof Response) return m
+    const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') ?? 50) || 50))
+    const rows = await c.var.ports.db
+      .select({
+        d: schema.useDeliveries,
+        owner: schema.organization.slug,
+        slug: schema.collections.slug,
+      })
+      .from(schema.useDeliveries)
+      .leftJoin(schema.collections, eq(schema.collections.id, schema.useDeliveries.collectionId))
+      .leftJoin(schema.organization, eq(schema.organization.id, schema.collections.organizationId))
+      .where(eq(schema.useDeliveries.useId, m.u.id))
+      .orderBy(desc(schema.useDeliveries.createdAt))
+      .limit(limit)
+    return c.json({
+      deliveries: rows.map(({ d, owner, slug }) => ({
+        id: d.id,
+        event: d.event,
+        collection: owner && slug ? `${owner}/${slug}` : null,
+        semver: d.semver,
+        bumpType: d.bumpType,
+        status: d.status,
+        attempts: d.attempts,
+        responseCode: d.responseCode,
+        error: d.error,
+        durationMs: d.durationMs,
+        createdAt: d.createdAt,
+        deliveredAt: d.deliveredAt,
+      })),
+    })
+  })
+
+  app.post('/api/uses/:id/deliveries/:deliveryId/retry', async (c) => {
+    const m = await managedUse(c)
+    if (m instanceof Response) return m
+    const [d] = await c.var.ports.db
+      .update(schema.useDeliveries)
+      .set({ status: 'pending', attempts: 0 })
+      .where(
+        and(
+          eq(schema.useDeliveries.id, c.req.param('deliveryId')),
+          eq(schema.useDeliveries.useId, m.u.id),
+        ),
+      )
+      .returning({ id: schema.useDeliveries.id })
+    if (!d) return jsonError(c, 404, 'Not found')
+    await c.var.ports.jobs.enqueue({ type: 'uses.deliver', deliveryId: d.id })
+    return c.json({ ok: true, status: 'pending' })
   })
 
   app.delete('/api/uses/:id', async (c) => {

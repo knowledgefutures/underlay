@@ -4,6 +4,7 @@ import { Link, useLoaderData, useNavigate } from 'react-router'
 import BaseLayout from '~/components/BaseLayout'
 import { Alert, Button, ButtonLink } from '~/components/ui'
 import { linkLabel, MadeBy, PrivatePill, UseImage, type UseView } from '~/components/uses'
+import UseWebhookPanel from '~/components/UseWebhookPanel'
 import { formatDate } from '~/lib/format'
 
 const DECLARED_IN = {
@@ -154,6 +155,8 @@ export default function UsePage() {
             {DECLARED_IN[use.declaredIn]}, {formatDate(use.createdAt)}
           </dd>
         </dl>
+
+        {use.canManage && use.webhook && <UseWebhookPanel useId={use.id} webhook={use.webhook} />}
       </div>
     </BaseLayout>
   )
