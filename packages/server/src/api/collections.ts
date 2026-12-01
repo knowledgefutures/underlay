@@ -18,6 +18,7 @@ import type { AppEnv } from '../app.js'
 import { chunks } from '../db/chunks.js'
 import * as schema from '../db/schema.js'
 import type { Db } from '../ports.js'
+import { collectionUsedByCount, viewerOf } from '../uses/uses.js'
 import { metadataOf } from '../v3/catalog.js'
 import { readStore, readView } from '../v3/read-cache.js'
 import { jsonError, type Principal, reachesOrg, requireCollection } from './access.js'
@@ -368,6 +369,8 @@ export function collectionRoutes() {
       ownerSlug: access.owner.slug,
       ownerName: access.owner.name,
       latestVersion,
+      // How many uses its Used by tab lists for this caller.
+      usedBy: await collectionUsedByCount(db, await viewerOf(db, c.var.principal), col),
     })
   })
 

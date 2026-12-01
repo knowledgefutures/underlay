@@ -28,6 +28,7 @@ import { schemaRoutes } from './api/schemas.js'
 import { statsRoutes } from './api/stats.js'
 import { syncRoutes } from './api/sync.js'
 import { uploadRoutes } from './api/uploads.js'
+import { useRoutes } from './api/uses.js'
 import { versionRoutes } from './api/versions.js'
 import { webhookRoutes } from './api/webhooks.js'
 import type { Kf } from './auth/kf.js'
@@ -366,6 +367,7 @@ export function createApp(setup: Setup) {
   app.route('/', schemaRoutes())
   app.route('/', manageRoutes())
   app.route('/', avatarRoutes())
+  app.route('/', useRoutes())
   app.route('/', locationRoutes())
   // Before collectionRoutes: /api/accounts/me would match /api/accounts/:slug.
   app.route('/', accountRoutes())
