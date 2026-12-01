@@ -1185,6 +1185,14 @@ export const uses = sqliteTable(
       .default('form'),
     /** Set when an admin took it over from a maker who left the org. */
     takenOverAt: ts('taken_over_at'),
+    /**
+     * One webhook for all its collections: sent when one publishes a version of a kind its
+     * use_collections row asked for, while the manager can read it (webhooks/uses.ts).
+     */
+    webhookUrl: text('webhook_url'),
+    webhookSecret: text('webhook_secret'),
+    webhookEnabled: bool('webhook_enabled').notNull().default(true),
+    lastDeliveryAt: ts('last_delivery_at'),
     createdAt: createdAt(),
     updatedAt: ts('updated_at')
       .notNull()
@@ -1215,6 +1223,40 @@ export const useCollections = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.useId, t.collectionId] }),
     index('use_collections_collection_idx').on(t.collectionId),
+  ],
+)
+
+/**
+ * A use's webhook deliveries: webhook_deliveries' shape and retry rules, keyed by the use
+ * instead of a per-collection webhook, which that table's columns require.
+ */
+export const useDeliveries = sqliteTable(
+  'use_deliveries',
+  {
+    id: id(),
+    useId: text('use_id')
+      .notNull()
+      .references(() => uses.id, { onDelete: 'cascade' }),
+    collectionId: text('collection_id'),
+    versionId: text('version_id'),
+    semver: text('semver'),
+    bumpType: text('bump_type', { enum: ['major', 'minor', 'patch'] }),
+    event: text('event').notNull().default('version.created'),
+    payload: json<Record<string, unknown>>('payload').notNull(),
+    status: text('status', { enum: ['pending', 'success', 'failed'] })
+      .notNull()
+      .default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    responseCode: integer('response_code'),
+    error: text('error'),
+    durationMs: integer('duration_ms'),
+    nextAttemptAt: ts('next_attempt_at'),
+    createdAt: createdAt(),
+    deliveredAt: ts('delivered_at'),
+  },
+  (t) => [
+    index('use_deliveries_use_idx').on(t.useId, t.createdAt),
+    index('use_deliveries_version_idx').on(t.versionId),
   ],
 )
 

@@ -5,7 +5,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 
-import { Alert, Button, Field, Input, Textarea } from '~/components/ui'
+import { CopyButton } from '~/components/copy-button'
+import { Alert, Button, ButtonLink, Field, Input, Textarea } from '~/components/ui'
 import { PrivatePill, UseImage, type UseView } from '~/components/uses'
 import { useAppContext } from '~/lib/app-context'
 import { shrinkImage } from '~/lib/images'
@@ -48,18 +49,12 @@ export default function UseForm({
   use,
   initialCollections,
   initialFor,
-  webhookSection,
 }: {
   /** The use being edited; absent to declare a new one. */
   use?: UseView
   initialCollections: PickedCollection[]
   /** The org slug the For field starts on. */
   initialFor?: string | null
-  /** Step 2's webhook fields, rendered under the collections. */
-  webhookSection?: (
-    collections: PickedCollection[],
-    setCollections: (c: PickedCollection[]) => void,
-  ) => React.ReactNode
 }) {
   const navigate = useNavigate()
   const { currentUser } = useAppContext()
@@ -87,6 +82,10 @@ export default function UseForm({
   const [addError, setAddError] = useState<string | null>(null)
   const [image, setImage] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
+  const [webhookUrl, setWebhookUrl] = useState(use?.webhook?.url ?? '')
+  const [webhookEnabled, setWebhookEnabled] = useState(use?.webhook?.enabled ?? true)
+  /** A new webhook's secret, shown once after saving. */
+  const [secret, setSecret] = useState<{ id: string; value: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -146,6 +145,8 @@ export default function UseForm({
           minor: c.minor,
           patch: c.patch,
         })),
+        webhookUrl: webhookUrl.trim() || null,
+        webhookEnabled,
       }
       if (use && (use.org?.slug ?? '') === forOrg) delete (body as { org?: unknown }).org
       const res = await fetch(use ? `/api/uses/${use.id}` : '/api/uses', {
@@ -169,6 +170,11 @@ export default function UseForm({
           throw new Error(`Saved, but the image wasn't: ${b.error ?? 'upload failed'}`)
         }
       }
+      if (saved.webhookSecret) {
+        setSecret({ id: saved.id, value: saved.webhookSecret })
+        setSaving(false)
+        return
+      }
       void navigate(`/uses/${saved.id}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -176,7 +182,29 @@ export default function UseForm({
     }
   }
 
-  const flagsVisible = !!webhookSection
+  const flagsVisible = !!webhookUrl.trim()
+
+  if (secret)
+    return (
+      <div className="flex flex-col gap-4">
+        <Alert variant="success">Saved. Its webhook is set up.</Alert>
+        <div>
+          <p className="mb-1.5 text-sm font-medium">Webhook secret</p>
+          <div className="bg-parchment-dark/60 border-rule rounded-control flex items-center gap-2 border px-2.5 py-1.5">
+            <code className="min-w-0 flex-1 font-mono text-xs break-all">{secret.value}</code>
+            <CopyButton text={secret.value} label="Copy" />
+          </div>
+          <p className="text-ink-muted mt-1 text-xs">
+            Shown this once. Each delivery is signed with it: check the{' '}
+            <code>x-underlay-signature</code> header, <code>sha256=</code> and the HMAC-SHA256 of
+            the body. Rotate it on the use's page to get a new one.
+          </p>
+        </div>
+        <div>
+          <ButtonLink to={`/uses/${secret.id}`}>Continue</ButtonLink>
+        </div>
+      </div>
+    )
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-6">
@@ -391,7 +419,33 @@ export default function UseForm({
         )}
       </div>
 
-      {webhookSection?.(collections, setCollections)}
+      <fieldset>
+        <legend className="text-ink mb-1.5 text-sm font-medium">Webhook</legend>
+        <Input
+          id="use-webhook"
+          type="url"
+          aria-label="Webhook URL"
+          value={webhookUrl}
+          maxLength={500}
+          onChange={(e) => setWebhookUrl(e.target.value)}
+          placeholder="https://"
+        />
+        <p className="text-ink-muted mt-1 text-xs">
+          Optional. One URL for all its collections, sent a signed POST when one publishes a version
+          of a kind ticked above (major: schemas, minor: records, patch: metadata), including
+          versions your own tool pushed. Private collections only while you can read them.
+        </p>
+        {flagsVisible && use?.webhook && (
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={webhookEnabled}
+              onChange={(e) => setWebhookEnabled(e.target.checked)}
+            />
+            Send deliveries
+          </label>
+        )}
+      </fieldset>
 
       {error && <Alert variant="error">{error}</Alert>}
       <div>

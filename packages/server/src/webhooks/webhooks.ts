@@ -247,37 +247,64 @@ export async function deliver(ports: Ports, deliveryId: string): Promise<void> {
   }
 
   if (!row.h.enabled) return record(false, null, 'Webhook disabled', 0, true)
+  const r = await postSigned(ports, row.h.url, row.h.secret, row.d.event, row.d.id, body)
+  await record(r.ok, r.status, r.error, r.durationMs)
+}
+
+/**
+ * One signed POST of a delivery's body, as every Underlay webhook sends it (collection
+ * webhooks here, uses' in webhooks/uses.ts). Never throws.
+ */
+export async function postSigned(
+  ports: Ports,
+  url: string,
+  secret: string,
+  event: string,
+  deliveryId: string,
+  body: string,
+): Promise<{ ok: boolean; status: number | null; error: string | null; durationMs: number }> {
   const started = Date.now()
   try {
-    const res = await ports.outboundFetch(row.h.url, {
+    const res = await ports.outboundFetch(url, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         'user-agent': 'Underlay-Webhook/2.0',
-        'x-underlay-event': row.d.event,
-        'x-underlay-delivery': row.d.id,
-        [SIGNATURE_HEADER]: signPayload(row.h.secret, body),
+        'x-underlay-event': event,
+        'x-underlay-delivery': deliveryId,
+        [SIGNATURE_HEADER]: signPayload(secret, body),
       },
       body,
       signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
       redirect: 'manual',
     })
     void res.body?.cancel().catch(() => {})
-    await record(res.ok, res.status, res.ok ? null : `HTTP ${res.status}`, Date.now() - started)
+    return {
+      ok: res.ok,
+      status: res.status,
+      error: res.ok ? null : `HTTP ${res.status}`,
+      durationMs: Date.now() - started,
+    }
   } catch (err) {
-    await record(
-      false,
-      null,
-      err instanceof Error ? err.message : String(err),
-      Date.now() - started,
-    )
+    return {
+      ok: false,
+      status: null,
+      error: err instanceof Error ? err.message : String(err),
+      durationMs: Date.now() - started,
+    }
   }
 }
 
+/** Seconds before retry `attempt + 1`: a minute, doubling, at most 6 hours. */
+export const retryDelay = (attempt: number) =>
+  Math.min(BACKOFF_BASE_S * 2 ** (attempt - 1), BACKOFF_CAP_S)
+
 export async function purgeOldDeliveries(ports: Ports): Promise<void> {
+  const before = new Date(Date.now() - RETENTION_MS)
   await ports.db
     .delete(schema.webhookDeliveries)
-    .where(lt(schema.webhookDeliveries.createdAt, new Date(Date.now() - RETENTION_MS)))
+    .where(lt(schema.webhookDeliveries.createdAt, before))
+  await ports.db.delete(schema.useDeliveries).where(lt(schema.useDeliveries.createdAt, before))
 }
 
 registerJob('webhooks.deliver', async (job, ports) => deliver(ports, String(job.deliveryId)))

@@ -136,9 +136,12 @@ export default function OwnerPage() {
       />
       <div className="mx-auto flex max-w-5xl flex-wrap items-start gap-x-10 gap-y-10 px-4 pt-8 pb-12">
         <div className="min-w-0 flex-[999_1_36rem]">{main}</div>
-        <aside className="flex min-w-0 flex-[1_1_16rem] flex-col gap-8">
+        {/* Used by takes the page's width, for its cards: no sidebar beside it. */}
+        <aside
+          className={`min-w-0 flex-[1_1_16rem] flex-col gap-8 ${tab === 'used-by' ? 'hidden' : 'flex'}`}
+        >
           {account.bio && <AboutSection bio={account.bio} />}
-          {usedBy.uses.length > 0 && tab !== 'used-by' && (
+          {usedBy.uses.length > 0 && (
             <UsedBySidebar
               owner={slug}
               pinned={usedBy.pinned

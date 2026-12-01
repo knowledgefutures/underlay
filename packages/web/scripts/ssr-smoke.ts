@@ -219,7 +219,8 @@ try {
     name: 'Authors Atlas',
     description: 'Every author on a map.',
     link: 'https://atlas.example.org/',
-    collections: ['org/authors', 'org/secret'],
+    collections: [{ collection: 'org/authors', major: true }, 'org/secret'],
+    webhookUrl: 'https://hooks.example.org/atlas',
   })
   const toolId = await declare('u1', {
     name: 'Review Tool',
@@ -386,9 +387,14 @@ try {
       path: `/uses/${atlasId}`,
       status: 200,
       has: ['Authors Atlas', 'Every author on a map.', 'Ada', 'org/authors'],
-      lacks: ['>Edit<'],
+      lacks: ['>Edit<', 'hooks.example.org', 'notify on'],
     },
-    { path: `/uses/${atlasId}`, status: 200, has: ['>Edit<', 'org/secret'], user: 'u1' },
+    {
+      path: `/uses/${atlasId}`,
+      status: 200,
+      has: ['>Edit<', 'org/secret', 'hooks.example.org/atlas', 'notify on', 'major'],
+      user: 'u1',
+    },
     { path: `/uses/${toolId}`, status: 404 },
     { path: `/uses/${toolId}`, status: 200, has: ['Review Tool', 'Private'], user: 'u2' },
     {
@@ -398,7 +404,12 @@ try {
       user: 'u1',
     },
     { path: '/uses/new', status: 302, location: '/login' },
-    { path: `/uses/${atlasId}/edit`, status: 200, has: ['Edit use', 'Authors Atlas'], user: 'u1' },
+    {
+      path: `/uses/${atlasId}/edit`,
+      status: 200,
+      has: ['Edit use', 'Authors Atlas', 'hooks.example.org/atlas', 'Notify on'],
+      user: 'u1',
+    },
     { path: `/uses/${atlasId}/edit`, status: 404, user: 'u2' },
     {
       path: '/settings/uses',
