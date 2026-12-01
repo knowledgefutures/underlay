@@ -283,6 +283,21 @@ export function useRoutes() {
       const r = await resolveCollections(c, v, body.collections)
       if (r instanceof Response) return r
       cols = r
+      // Collections the editor can't read stay as they were: an org admin editing a use
+      // can't see, and so mustn't drop, a private collection elsewhere that its maker listed.
+      const kept = await c.var.ports.db
+        .select({ l: schema.useCollections, c: schema.collections })
+        .from(schema.useCollections)
+        .innerJoin(
+          schema.collections,
+          eq(schema.collections.id, schema.useCollections.collectionId),
+        )
+        .where(eq(schema.useCollections.useId, u.id))
+      for (const k of kept)
+        if (!canReadCollection(v.roles, k.c) && !r.has(k.c.id))
+          r.set(k.c.id, { major: k.l.major, minor: k.l.minor, patch: k.l.patch })
+      if (r.size > MAX_USE_COLLECTIONS)
+        return jsonError(c, 422, `A use may list at most ${MAX_USE_COLLECTIONS} collections`)
     }
     if (Object.keys(set).length)
       await c.var.ports.db

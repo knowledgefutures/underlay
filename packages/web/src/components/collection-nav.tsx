@@ -105,7 +105,7 @@ function VersionPicker({
 /**
  * Collection header, two rows:
  * - Top row is collection-wide: breadcrumb, visibility, Settings.
- * - Tab row is content: Overview / Records / Schemas / Assets / Versions, with
+ * - Tab row is content: Overview / Records / Schemas / Assets / Versions / Used by, with
  *   the version picker on its right edge scoping the version-aware tabs
  *   (Overview, Records, Schemas, Assets). Versions is the full history.
  *   On a phone the tabs scroll sideways under the picker's own row.
@@ -118,12 +118,15 @@ export function CollectionNav({
   active,
   version,
   isLatest = true,
+  usedBy,
 }: {
   owner: string
   collection: string
   isPublic?: boolean
   isOwner?: boolean
-  active: 'overview' | 'records' | 'schemas' | 'assets' | 'versions'
+  active: 'overview' | 'records' | 'schemas' | 'assets' | 'versions' | 'used-by'
+  /** How many uses its Used by tab lists, for the tab's count. */
+  usedBy?: number
   /** The version currently in context (defaults to latest). Absent on empty collections. */
   version?: string
   /** Whether the version in context is the latest ready version. */
@@ -236,6 +239,17 @@ export function CollectionNav({
             className={active === 'versions' ? activeClass : inactiveClass}
           >
             Versions
+          </TokenLink>
+          <TokenLink
+            to={`${base}/used-by`}
+            className={`${active === 'used-by' ? activeClass : inactiveClass} inline-flex items-center gap-1.5`}
+          >
+            Used by
+            {usedBy !== undefined && usedBy > 0 && (
+              <span className="bg-parchment-dark text-ink rounded-full px-2 text-xs font-normal">
+                {usedBy.toLocaleString('en-US')}
+              </span>
+            )}
           </TokenLink>
         </div>
         {version && (

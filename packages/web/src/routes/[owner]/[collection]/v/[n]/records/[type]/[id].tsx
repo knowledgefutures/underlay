@@ -52,6 +52,7 @@ export default function RecordPage() {
           owner={owner!}
           collection={collection!}
           isPublic={collectionData?.public}
+          usedBy={collectionData?.usedBy}
           isOwner={!!isOwner}
           active="records"
           version={record.semver}
