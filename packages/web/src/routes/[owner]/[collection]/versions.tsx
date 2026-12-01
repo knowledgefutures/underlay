@@ -20,6 +20,7 @@ export default function CollectionVersionsPage() {
           owner={owner!}
           collection={collection!}
           isPublic={data.public}
+          usedBy={data.usedBy}
           isOwner={!!isOwner}
           active="versions"
           version={versions[0]?.semver}

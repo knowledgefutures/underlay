@@ -40,6 +40,13 @@ export default function CreateMenu() {
           >
             New organization
           </Link>
+          <Link
+            to="/uses/new"
+            onClick={() => setOpen(false)}
+            className="text-ink hover:bg-parchment-dark block px-3 py-2 text-sm transition-colors"
+          >
+            Declare new use
+          </Link>
         </div>
       )}
     </div>

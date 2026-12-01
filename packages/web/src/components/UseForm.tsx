@@ -1,0 +1,404 @@
+/**
+ * Declare new use, and edit one: name, link, description, image, public or private, who
+ * it's for, and the collections it uses (planning: used-by.md).
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
+
+import { Alert, Button, Field, Input, Textarea } from '~/components/ui'
+import { PrivatePill, UseImage, type UseView } from '~/components/uses'
+import { useAppContext } from '~/lib/app-context'
+import { shrinkImage } from '~/lib/images'
+
+export interface PickedCollection {
+  /** owner/slug */
+  key: string
+  name: string | null
+  public: boolean
+  major: boolean
+  minor: boolean
+  patch: boolean
+}
+
+const BUMPS = ['major', 'minor', 'patch'] as const
+
+/** Look a collection up by "owner/slug", as the caller can read it. */
+async function lookUp(key: string): Promise<PickedCollection | null> {
+  const [owner, slug] = key.split('/')
+  if (!owner || !slug) return null
+  const res = await fetch(
+    `/api/collections/${encodeURIComponent(owner)}/${encodeURIComponent(slug)}`,
+    {
+      credentials: 'include',
+    },
+  )
+  if (!res.ok) return null
+  const c = (await res.json()) as { ownerSlug: string; slug: string; name: string; public: boolean }
+  return {
+    key: `${c.ownerSlug}/${c.slug}`,
+    name: c.name,
+    public: c.public,
+    major: false,
+    minor: false,
+    patch: false,
+  }
+}
+
+export default function UseForm({
+  use,
+  initialCollections,
+  initialFor,
+  webhookSection,
+}: {
+  /** The use being edited; absent to declare a new one. */
+  use?: UseView
+  initialCollections: PickedCollection[]
+  /** The org slug the For field starts on. */
+  initialFor?: string | null
+  /** Step 2's webhook fields, rendered under the collections. */
+  webhookSection?: (
+    collections: PickedCollection[],
+    setCollections: (c: PickedCollection[]) => void,
+  ) => React.ReactNode
+}) {
+  const navigate = useNavigate()
+  const { currentUser } = useAppContext()
+  const manageable = useMemo(
+    () =>
+      ((currentUser?.orgs ?? []) as { slug: string; displayName: string; role: string }[])
+        .filter((o) => o.role === 'owner' || o.role === 'admin')
+        .sort((a, b) => a.displayName.localeCompare(b.displayName)),
+    [currentUser],
+  )
+
+  const [name, setName] = useState(use?.name ?? '')
+  const [link, setLink] = useState(use?.link ?? '')
+  const [description, setDescription] = useState(use?.description ?? '')
+  const [isPublic, setIsPublic] = useState(use?.public ?? true)
+  const [forOrg, setForOrg] = useState<string>(
+    use
+      ? (use.org?.slug ?? '')
+      : initialFor && manageable.some((o) => o.slug === initialFor)
+        ? initialFor
+        : '',
+  )
+  const [collections, setCollections] = useState<PickedCollection[]>(initialCollections)
+  const [adding, setAdding] = useState('')
+  const [addError, setAddError] = useState<string | null>(null)
+  const [image, setImage] = useState<File | null>(null)
+  const [preview, setPreview] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  // Collections in the person's orgs, offered as they type.
+  const [suggestions, setSuggestions] = useState<string[]>([])
+  useEffect(() => {
+    const orgs = ((currentUser?.orgs ?? []) as { slug: string }[]).slice(0, 10)
+    void Promise.all(
+      orgs.map((o) =>
+        fetch(`/api/accounts/${o.slug}/collections`, { credentials: 'include' })
+          .then((r) => (r.ok ? r.json() : []))
+          .then((cs: { slug: string }[]) => cs.map((c) => `${o.slug}/${c.slug}`))
+          .catch(() => [] as string[]),
+      ),
+    ).then((lists) => setSuggestions(lists.flat()))
+  }, [currentUser])
+
+  useEffect(() => {
+    if (!image) return setPreview(null)
+    const url = URL.createObjectURL(image)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [image])
+
+  async function add() {
+    const key = adding.trim().replace(/^\/+|\/+$/g, '')
+    setAddError(null)
+    if (!key) return
+    if (collections.some((c) => c.key === key)) {
+      setAdding('')
+      return
+    }
+    const found = await lookUp(key)
+    if (!found) {
+      setAddError(`No collection ${key} that you can read. Name it as owner/slug.`)
+      return
+    }
+    setCollections((cs) => [...cs, found])
+    setAdding('')
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setError(null)
+    if (!collections.length) return setError('Add at least one collection it uses.')
+    setSaving(true)
+    try {
+      const body = {
+        name,
+        link: link.trim() || null,
+        description: description.trim() || null,
+        public: isPublic,
+        ...(use && !use.canManage ? {} : { org: forOrg || null }),
+        collections: collections.map((c) => ({
+          collection: c.key,
+          major: c.major,
+          minor: c.minor,
+          patch: c.patch,
+        })),
+      }
+      if (use && (use.org?.slug ?? '') === forOrg) delete (body as { org?: unknown }).org
+      const res = await fetch(use ? `/api/uses/${use.id}` : '/api/uses', {
+        method: use ? 'PATCH' : 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const saved = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(saved.error ?? 'Could not save')
+      if (image) {
+        const form = new FormData()
+        form.append('image', await shrinkImage(image, 1280))
+        const up = await fetch(`/api/uses/${saved.id}/image`, {
+          method: 'POST',
+          credentials: 'include',
+          body: form,
+        })
+        if (!up.ok) {
+          const b = await up.json().catch(() => ({}))
+          throw new Error(`Saved, but the image wasn't: ${b.error ?? 'upload failed'}`)
+        }
+      }
+      void navigate(`/uses/${saved.id}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setSaving(false)
+    }
+  }
+
+  const flagsVisible = !!webhookSection
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-6">
+      <Field label="Name" htmlFor="use-name">
+        <Input
+          id="use-name"
+          value={name}
+          maxLength={100}
+          required
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Shoreline Atlas"
+        />
+      </Field>
+
+      <Field
+        label="Link"
+        htmlFor="use-link"
+        hint="Optional: a book, a script, or an internal tool may have none. Its page's social image is used unless you upload one."
+      >
+        <Input
+          id="use-link"
+          type="url"
+          value={link}
+          maxLength={500}
+          onChange={(e) => setLink(e.target.value)}
+          placeholder="https://"
+        />
+      </Field>
+
+      <Field label="Description" htmlFor="use-description" hint="Up to 500 characters.">
+        <Textarea
+          id="use-description"
+          value={description}
+          maxLength={500}
+          rows={3}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </Field>
+
+      <div>
+        <p className="text-ink mb-1.5 text-sm font-medium">Image</p>
+        <div className="flex items-center gap-4">
+          <div className="border-rule rounded-surface relative aspect-[1.91/1] w-40 shrink-0 overflow-hidden border">
+            {preview ? (
+              <img src={preview} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <UseImage
+                use={{ name: name || '?', imageUrl: use?.imageUrl ?? null }}
+                sizes="160px"
+                letter="text-3xl"
+              />
+            )}
+          </div>
+          <div className="text-ink-muted flex flex-col gap-1 text-xs">
+            <label className="text-link cursor-pointer text-sm hover:underline">
+              {use?.imageSource === 'upload' || image ? 'Replace image' : 'Upload an image'}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/gif,image/webp"
+                className="sr-only"
+                onChange={(e) => setImage(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            <span>
+              {image
+                ? image.name
+                : use?.imageSource === 'link'
+                  ? "From the link's social image."
+                  : use?.imageSource === 'upload'
+                    ? 'Uploaded.'
+                    : 'JPEG, PNG, GIF, or WebP, shown at 1.91:1.'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <fieldset>
+        <legend className="text-ink mb-1.5 text-sm font-medium">Visibility</legend>
+        <div className="flex flex-col gap-1.5 text-sm">
+          <label className="flex items-baseline gap-2">
+            <input type="radio" checked={isPublic} onChange={() => setIsPublic(true)} />
+            <span>
+              Public{' '}
+              <span className="text-ink-muted text-xs">
+                Listed under Used by for anyone who can see the collections.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-baseline gap-2">
+            <input type="radio" checked={!isPublic} onChange={() => setIsPublic(false)} />
+            <span>
+              Private{' '}
+              <span className="text-ink-muted text-xs">
+                {forOrg ? `Shown only to ${forOrg}'s members.` : 'Shown only to you.'}
+              </span>
+            </span>
+          </label>
+        </div>
+      </fieldset>
+
+      <Field
+        label="For"
+        htmlFor="use-for"
+        hint="Made for an organization, its admins can edit it too, and its members see it when it's private."
+      >
+        <select
+          id="use-for"
+          value={forOrg}
+          onChange={(e) => setForOrg(e.target.value)}
+          disabled={!!use && !use.canManage}
+          className="border-rule bg-parchment rounded-control w-full border px-3 py-2 text-sm"
+        >
+          <option value="">Just you</option>
+          {use?.org && !manageable.some((o) => o.slug === use.org!.slug) && (
+            <option value={use.org.slug}>{use.org.name}</option>
+          )}
+          {manageable.map((o) => (
+            <option key={o.slug} value={o.slug}>
+              {o.displayName}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      <div>
+        <p className="text-ink mb-1.5 text-sm font-medium">Collections it uses</p>
+        {collections.length > 0 && (
+          <ul className="border-rule rounded-surface mb-3 border">
+            {collections.map((c) => (
+              <li
+                key={c.key}
+                className="border-rule flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2 last:border-b-0"
+              >
+                <span className="min-w-0 flex-1 truncate text-sm">
+                  <span className="font-mono text-xs">{c.key}</span>{' '}
+                  {c.name && c.name !== c.key.split('/')[1] && (
+                    <span className="text-ink-muted">{c.name}</span>
+                  )}{' '}
+                  {!c.public && <PrivatePill />}
+                </span>
+                {flagsVisible && (
+                  <span className="text-ink-muted flex items-center gap-2.5 text-xs">
+                    Notify on
+                    {BUMPS.map((b) => (
+                      <label key={b} className="flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={c[b]}
+                          onChange={(e) =>
+                            setCollections((cs) =>
+                              cs.map((x) =>
+                                x.key === c.key ? { ...x, [b]: e.target.checked } : x,
+                              ),
+                            )
+                          }
+                        />
+                        {b}
+                      </label>
+                    ))}
+                  </span>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setCollections((cs) => cs.filter((x) => x.key !== c.key))}
+                  aria-label={`Remove ${c.key}`}
+                >
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex gap-2">
+          <label htmlFor="use-add" className="sr-only">
+            Add a collection
+          </label>
+          <Input
+            id="use-add"
+            list="use-suggestions"
+            value={adding}
+            onChange={(e) => setAdding(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                void add()
+              }
+            }}
+            placeholder="owner/collection"
+            className="min-w-0 flex-1 font-mono"
+          />
+          <datalist id="use-suggestions">
+            {suggestions
+              .filter((s) => !collections.some((c) => c.key === s))
+              .map((s) => (
+                <option key={s} value={s} />
+              ))}
+          </datalist>
+          <Button type="button" variant="secondary" onClick={() => void add()}>
+            Add
+          </Button>
+        </div>
+        {addError ? (
+          <p className="mt-1 text-xs text-red-700" role="alert">
+            {addError}
+          </p>
+        ) : (
+          <p className="text-ink-muted mt-1 text-xs">
+            Public collections, or private ones you can read. Listing a collection gives no access
+            to it.
+          </p>
+        )}
+      </div>
+
+      {webhookSection?.(collections, setCollections)}
+
+      {error && <Alert variant="error">{error}</Alert>}
+      <div>
+        <Button type="submit" disabled={saving || !name.trim()}>
+          {saving ? 'Saving…' : use ? 'Save' : 'Declare use'}
+        </Button>
+      </div>
+    </form>
+  )
+}

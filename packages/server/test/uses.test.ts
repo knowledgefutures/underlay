@@ -231,6 +231,40 @@ describe('uses', () => {
     expect(await names('/api/collections/org/pub/used-by')).toEqual(['Script'])
   })
 
+  it("keeps collections an editor can't read when they change the list", async () => {
+    const { h, db, declare } = await world()
+    // A use for `other`, made by u1 (in both orgs), listing org's private collection; u4,
+    // an admin of `other` only, edits it.
+    await db.insert(schema.member).values({ organizationId: 'org2', userId: 'u1', role: 'member' })
+    const use = await json(
+      await declare('u2', {
+        name: 'Bridge',
+        org: 'other',
+        collections: ['other/theirs', { collection: 'org/pub', major: true }],
+      }),
+    )
+    await db.insert(schema.member).values({ organizationId: 'org2', userId: 'u4', role: 'admin' })
+    await db
+      .update(schema.uses)
+      .set({ managedBy: 'u1', madeBy: 'u1' })
+      .where(eq(schema.uses.id, use.id))
+    let res = await h.request(`/api/uses/${use.id}`, {
+      method: 'PATCH',
+      user: 'u1',
+      json: { collections: ['org/priv', 'other/theirs', { collection: 'org/pub', major: true }] },
+    })
+    expect(res.status).toBe(200)
+    // u4 (an admin of other, not of org) sees org/priv as private, and edits the list.
+    res = await h.request(`/api/uses/${use.id}`, {
+      method: 'PATCH',
+      user: 'u4',
+      json: { collections: ['other/theirs'] },
+    })
+    expect(res.status).toBe(200)
+    const after = await json(await h.request(`/api/uses/${use.id}`, { user: 'u1' }))
+    expect(after.collections.map((c: any) => c.slug)).toEqual(['priv', 'theirs'])
+  })
+
   it("pins uses on the org's page, in order", async () => {
     const { h, declare } = await world()
     const a = await json(await declare('u4', { name: 'A', collections: ['org/pub'] }))

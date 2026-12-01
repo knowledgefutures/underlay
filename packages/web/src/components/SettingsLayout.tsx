@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 
 import BaseLayout from '~/components/BaseLayout'
+import { useAppContext } from '~/lib/app-context'
 
 /**
  * Shared shell for every settings surface (user, org, collection): a sticky
@@ -18,6 +19,8 @@ export interface SettingsRailItem {
   danger?: boolean
   /** Also active on paths below `to`. */
   prefix?: boolean
+  /** Shown only to this org's owners and admins (and KF stewards). */
+  adminOf?: string
 }
 
 export interface SettingsRailGroup {
@@ -40,6 +43,7 @@ export const userSettingsRail: SettingsRailGroup[] = [
       { label: 'Profile', to: '/settings' },
       { label: 'API keys', to: '/settings/keys' },
       { label: 'Sessions', to: '/settings/sessions' },
+      { label: 'My uses', to: '/settings/uses' },
     ],
   },
 ]
@@ -53,6 +57,7 @@ export function orgSettingsRail(owner: string): SettingsRailGroup[] {
         { label: 'Page', to: `/${owner}/settings/page` },
         { label: 'Members', to: `/${owner}/settings/members` },
         { label: 'Storage', to: `/${owner}/settings/storage` },
+        { label: 'Our uses', to: `/${owner}/settings/uses`, adminOf: owner },
       ],
     },
     {
@@ -130,6 +135,17 @@ export default function SettingsLayout({
   children: React.ReactNode
 }) {
   const location = useLocation()
+  const { currentUser } = useAppContext()
+  const adminOf = (slug: string) =>
+    currentUser?.kfRole === 'admin' ||
+    !!currentUser?.orgs?.some(
+      (o: { slug: string; role: string }) =>
+        o.slug === slug && (o.role === 'owner' || o.role === 'admin'),
+    )
+  groups = groups.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => !i.adminOf || adminOf(i.adminOf)),
+  }))
   const anchorIds = groups.flatMap((g) =>
     g.items.filter((i) => i.to.startsWith('#')).map((i) => i.to.slice(1)),
   )
