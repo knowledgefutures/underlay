@@ -13,6 +13,7 @@
  *   GET    /api/accounts/:slug/used-by             an org's Used by, and its pins
  *   GET    /api/accounts/:slug/uses                Our uses: those made for the org (members)
  *   PUT    /api/accounts/:slug/pinned-uses         {pinned: [use id]} (owners and admins)
+ *   POST   /api/uses/:id/claim                     take over one whose manager left the org
  *   POST   /api/uses/:id/webhook/secret            rotate: a new secret, shown once
  *   POST   /api/uses/:id/webhook/test              a signed ping, logged as a delivery
  *   GET    /api/uses/:id/deliveries?limit
@@ -50,8 +51,10 @@ import {
   MAX_USE_DESCRIPTION,
   MAX_USE_LINK,
   MAX_USE_NAME,
+  needsClaim,
   orgUsedBy,
   pinnedAmong,
+  rolesOf,
   type Use,
   usesOfOrg,
   usesOfPerson,
@@ -568,6 +571,31 @@ export function useRoutes() {
     if (!v.roles.has(org.id)) return jsonError(c, 404, 'Organization not found')
     const rows = await usesOfOrg(c.var.ports.db, org.id)
     return c.json({ uses: await useViews(c.var.ports.db, v, rows) })
+  })
+
+  // Takeover: a use made for an org whose manager is no longer one of its members (they
+  // left, were removed, or deleted their account) is flagged for the org's admins, and one
+  // takes it over. It then follows the admin's access: its private listings and webhooks
+  // come back for what they can read.
+  app.post('/api/uses/:id/claim', async (c) => {
+    const userId = requireUser(c, true)
+    if (userId instanceof Response) return userId
+    const v = await viewer(c)
+    const u = await loadUse(c, v)
+    if (u instanceof Response) return u
+    if (!u.organizationId || !isAdmin(v.roles.get(u.organizationId) ?? null))
+      return jsonError(c, 403, "Only the organization's owners and admins can take a use over")
+    const managers = await rolesOf(c.var.ports.db, [u.managedBy])
+    if (!needsClaim(u, managers.get(u.managedBy)))
+      return jsonError(c, 409, 'Its manager is still a member of the organization')
+    // Only if nobody else took it over meanwhile.
+    const done = await c.var.ports.db
+      .update(schema.uses)
+      .set({ managedBy: userId, takenOverAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(schema.uses.id, u.id), eq(schema.uses.managedBy, u.managedBy)))
+      .returning({ id: schema.uses.id })
+    if (done.length === 0) return jsonError(c, 409, 'Someone else took it over first')
+    return c.json(await viewOne(c, v, u.id))
   })
 
   app.put('/api/accounts/:slug/pinned-uses', async (c) => {

@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Link, useLoaderData, useNavigate } from 'react-router'
+import { Link, useLoaderData, useNavigate, useRevalidator } from 'react-router'
 
 import BaseLayout from '~/components/BaseLayout'
 import { Alert, Button, ButtonLink } from '~/components/ui'
 import { linkLabel, MadeBy, PrivatePill, UseImage, type UseView } from '~/components/uses'
 import UseWebhookPanel from '~/components/UseWebhookPanel'
+import { useAppContext } from '~/lib/app-context'
 import { formatDate } from '~/lib/format'
 
 const DECLARED_IN = {
@@ -19,6 +20,23 @@ export default function UsePage() {
   const navigate = useNavigate()
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const revalidator = useRevalidator()
+  const { currentUser } = useAppContext()
+  const isOrgAdmin = !!currentUser?.orgs?.some(
+    (o: { slug: string; role: string }) =>
+      o.slug === use.org?.slug && (o.role === 'owner' || o.role === 'admin'),
+  )
+
+  async function claim() {
+    setError(null)
+    const res = await fetch(`/api/uses/${use.id}/claim`, { method: 'POST', credentials: 'include' })
+    if (!res.ok) {
+      const b = await res.json().catch(() => ({}))
+      setError(b.error ?? 'Could not take it over')
+      return
+    }
+    void revalidator.revalidate()
+  }
 
   async function remove() {
     setError(null)
@@ -88,8 +106,18 @@ export default function UsePage() {
         )}
         {use.needsClaim && (
           <Alert className="mt-4">
-            Its maker is no longer a member of {use.org?.name}. Its webhooks and private listings
-            follow their access until an admin takes it over in Our uses.
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>
+                Its maker is no longer a member of {use.org?.name}. Until an admin takes it over, it
+                follows their access: it is listed under, and gets webhooks for, only the
+                collections they can still read.
+              </span>
+              {isOrgAdmin && (
+                <Button size="sm" variant="secondary" onClick={() => void claim()}>
+                  Take over
+                </Button>
+              )}
+            </div>
           </Alert>
         )}
 
