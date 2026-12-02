@@ -133,6 +133,8 @@
     },
     "prod": {
       "name": "underlay-prod",
+      // Each run's errors, limits and cron runs go to Whistle (kf.project.jsonc names this Worker).
+      "tail_consumers": [{ "service": "kf-whistle" }],
       // underlay.org redirects to www in a Cloudflare rule, paths kept (ARK links).
       "routes": [{ "pattern": "www.underlay.org", "custom_domain": true }],
       "vars": {

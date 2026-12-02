@@ -118,6 +118,8 @@
     },
     "prod": {
       "name": "underlay-prod-bulk",
+      // Each run's errors, limits and cron runs go to Whistle (kf.project.jsonc names this Worker).
+      "tail_consumers": [{ "service": "kf-whistle" }],
       "vars": {
         "ROLE": "bulk",
         // The pool of Durable Objects the v3 queue's jobs run in (worker.ts V3Pool).
