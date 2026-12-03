@@ -5,6 +5,18 @@
   "name": "Underlay",
   "account": "kf",
 
-  // No environments yet: the console registers the project and deploys
-  // nothing. Add "environments" (with at least "production") to deploy.
+  // Deployed by hand with wrangler (README "Deployment"), so the console deploys
+  // nothing: it registers where each environment answers, and production with
+  // Whistle, whose Worker both production Workers tail into (wrangler.jsonc).
+  "environments": {
+    "production": {
+      "elsewhere": { "hosts": ["www.underlay.org"] },
+      "services": {
+        "kf/whistle@1": { "workers": ["underlay-prod", "underlay-prod-bulk"] },
+      },
+    },
+    "staging": {
+      "elsewhere": { "hosts": ["staging.underlay.org"] },
+    },
+  },
 }

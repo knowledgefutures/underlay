@@ -79,6 +79,9 @@ Secrets are SOPS-encrypted per deployment (`.env.staging.enc`); decrypt them int
 to a file. Add migrations with `cd packages/server && npx drizzle-kit generate --name <name>`;
 never edit one that a deployment has applied.
 
+Both production Workers tail into Whistle (`tail_consumers`, `kf-whistle`), which files their
+errors, limits and cron runs under `kf/underlay`; `kf.project.jsonc` names them for it.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
