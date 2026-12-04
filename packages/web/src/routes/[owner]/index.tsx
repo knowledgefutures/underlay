@@ -16,8 +16,11 @@ import {
   type OrgMember,
   type OrgTab,
   PinnedCards,
+  UsedBySidebar,
   UseThisData,
 } from '~/components/org-page'
+import { EmptyState } from '~/components/ui'
+import { UsedByList, type UseView } from '~/components/uses'
 import { useAppContext } from '~/lib/app-context'
 import { useIsOwner } from '~/lib/use-is-owner'
 
@@ -28,11 +31,12 @@ export default function OwnerPage() {
   const { owner } = useParams()
   const [params] = useSearchParams()
   const { currentUser } = useAppContext()
-  const { account, collections, members, activity, origin } = useLoaderData() as {
+  const { account, collections, members, activity, usedBy, origin } = useLoaderData() as {
     account: OrgAccount
     collections: OrgCollection[]
     members: OrgMember[]
     activity: OrgActivity[]
+    usedBy: { uses: UseView[]; pinned: string[] }
     origin: string
   }
 
@@ -55,6 +59,9 @@ export default function OwnerPage() {
   ]
   if (collections.length)
     tabs.push({ id: 'collections', label: 'Collections', count: collections.length })
+  // Members see it empty too, to declare the first.
+  if (usedBy.uses.length || isMember)
+    tabs.push({ id: 'used-by', label: 'Used by', count: usedBy.uses.length })
   if (members.length) tabs.push({ id: 'members', label: 'Members', count: members.length })
   if (activity.length) tabs.push({ id: 'activity', label: 'Activity' })
   const asked = params.get('tab') as OrgTab | null
@@ -81,6 +88,21 @@ export default function OwnerPage() {
   let main: React.ReactNode
   if (tab === 'collections') {
     main = list
+  } else if (tab === 'used-by') {
+    main = (
+      <UsedByList
+        uses={usedBy.uses}
+        heading={`Built using ${account.displayName}'s collections`}
+        org={slug}
+        members={isMember}
+        action={isMember ? { to: `/uses/new?for=${slug}`, label: 'Declare new use' } : null}
+        empty={
+          <EmptyState>
+            Nothing is listed as built using {account.displayName}'s collections yet.
+          </EmptyState>
+        }
+      />
+    )
   } else if (tab === 'members') {
     main = <MembersSection owner={slug} members={members} />
   } else if (tab === 'activity') {
@@ -114,8 +136,21 @@ export default function OwnerPage() {
       />
       <div className="mx-auto flex max-w-5xl flex-wrap items-start gap-x-10 gap-y-10 px-4 pt-8 pb-12">
         <div className="min-w-0 flex-[999_1_36rem]">{main}</div>
-        <aside className="flex min-w-0 flex-[1_1_16rem] flex-col gap-8">
+        {/* Used by takes the page's width, for its cards: no sidebar beside it. */}
+        <aside
+          className={`min-w-0 flex-[1_1_16rem] flex-col gap-8 ${tab === 'used-by' ? 'hidden' : 'flex'}`}
+        >
           {account.bio && <AboutSection bio={account.bio} />}
+          {usedBy.uses.length > 0 && (
+            <UsedBySidebar
+              owner={slug}
+              pinned={usedBy.pinned
+                .map((id) => usedBy.uses.find((u) => u.id === id))
+                .filter((u): u is UseView => !!u)}
+              total={usedBy.uses.length}
+              member={isMember}
+            />
+          )}
           {members.length > 0 && tab !== 'members' && (
             <MembersSection owner={slug} members={members} limit={8} />
           )}

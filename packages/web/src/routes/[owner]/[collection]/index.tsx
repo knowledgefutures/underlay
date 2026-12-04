@@ -19,6 +19,7 @@ export default function CollectionPage() {
           owner={owner!}
           collection={collection!}
           isPublic={data.public}
+          usedBy={data.usedBy}
           isOwner={isOwner}
           active="overview"
           version={data.latestVersion?.semver}

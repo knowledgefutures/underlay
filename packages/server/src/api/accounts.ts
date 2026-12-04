@@ -144,9 +144,13 @@ export function accountRoutes() {
     if (body?.confirmEmail !== u.email) {
       return jsonError(c, 422, 'Email confirmation does not match')
     }
-    // Members, sessions, accounts and sent invitations cascade from the user row.
+    // Members, sessions, accounts and sent invitations cascade from the user row. Uses they
+    // made for no org go with them; those for an org stay, for its admins to take over.
     await db.batch([
       db.delete(schema.apikey).where(eq(schema.apikey.referenceId, userId)),
+      db
+        .delete(schema.uses)
+        .where(and(eq(schema.uses.managedBy, userId), isNull(schema.uses.organizationId))),
       db.delete(schema.user).where(eq(schema.user.id, userId)),
     ])
     return c.json({ ok: true })

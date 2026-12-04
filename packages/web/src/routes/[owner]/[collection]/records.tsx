@@ -23,6 +23,7 @@ export default function CollectionRecordsPage() {
           owner={owner!}
           collection={collection!}
           isPublic={collectionData?.public}
+          usedBy={collectionData?.usedBy}
           isOwner={!!isOwner}
           active="records"
           version={version?.semver}

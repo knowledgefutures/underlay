@@ -27,6 +27,7 @@ export const RESERVED_ORG_SLUGS = new Set([
   'settings',
   'signup',
   'superadmin',
+  'uses',
   // Server routes and redirects.
   'agent',
   'api',

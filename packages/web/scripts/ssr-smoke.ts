@@ -200,6 +200,46 @@ try {
   const { avatarUrl } = (await res.json()) as { avatarUrl: string }
   console.log(`uploaded a logo: ${avatarUrl}\n`)
 
+  // --- Two uses: a public one listing org/authors and the private collection, and a
+  // private one made for the org.
+  const declare = async (user: string, body: Record<string, unknown>) => {
+    const r = await call(
+      '/api/uses',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+      user,
+    )
+    if (r.status !== 201) throw new Error(`declare use: ${r.status} ${await r.text()}`)
+    return ((await r.json()) as { id: string }).id
+  }
+  const atlasId = await declare('u1', {
+    name: 'Authors Atlas',
+    description: 'Every author on a map.',
+    link: 'https://atlas.example.org/',
+    collections: [{ collection: 'org/authors', major: true }, 'org/secret'],
+    webhookUrl: 'https://hooks.example.org/atlas',
+  })
+  const toolId = await declare('u1', {
+    name: 'Review Tool',
+    public: false,
+    org: 'org',
+    collections: ['org/secret'],
+  })
+  res = await call(
+    '/api/accounts/org/pinned-uses',
+    {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pinned: [toolId, atlasId] }),
+    },
+    'u1',
+  )
+  if (res.status !== 200) throw new Error(`pin uses: ${res.status} ${await res.text()}`)
+  console.log('declared two uses\n')
+
   // --- Pages.
   // A record hash and a schema id, for the provenance and schema pages.
   const page = (await (await call(`${base}/versions/latest/records?type=Author`)).json()) as {
@@ -309,6 +349,81 @@ try {
       location: '/org/authors/v/1.0.0/assets',
     },
     { path: '/org', status: 200, has: ['Smoke Org', 'authors'], lacks: ['secret'] },
+    // Uses: the org's sidebar, its Used by tab, the collection's, a use's page, the form.
+    {
+      path: '/org',
+      status: 200,
+      has: ['Used by', 'Authors Atlas', 'All 1', 'Declare new use'],
+      lacks: ['Review Tool', 'Edit pins'],
+    },
+    {
+      path: '/org',
+      status: 200,
+      has: ['Review Tool', 'Authors Atlas', 'All 2', 'Edit pins'],
+      user: 'u1',
+    },
+    {
+      path: '/org?tab=used-by',
+      status: 200,
+      has: [
+        'Smoke Org&#x27;s collections',
+        'Authors Atlas',
+        'atlas.example.org',
+        'a private collection',
+      ],
+      lacks: ['Review Tool', 'org/secret'],
+    },
+    {
+      path: '/org/authors/used-by',
+      status: 200,
+      has: [
+        'Used by — org/authors',
+        'Built using this collection',
+        'Authors Atlas',
+        'Use this collection',
+      ],
+    },
+    {
+      path: `/uses/${atlasId}`,
+      status: 200,
+      has: ['Authors Atlas', 'Every author on a map.', 'Ada', 'org/authors'],
+      lacks: ['>Edit<', 'hooks.example.org', 'notify on'],
+    },
+    {
+      path: `/uses/${atlasId}`,
+      status: 200,
+      has: ['>Edit<', 'org/secret', 'hooks.example.org/atlas', 'notify on', 'major'],
+      user: 'u1',
+    },
+    { path: `/uses/${toolId}`, status: 404 },
+    { path: `/uses/${toolId}`, status: 200, has: ['Review Tool', 'Private'], user: 'u2' },
+    {
+      path: '/uses/new?collection=org/authors',
+      status: 200,
+      has: ['Declare new use', 'org/authors'],
+      user: 'u1',
+    },
+    { path: '/uses/new', status: 302, location: '/login' },
+    {
+      path: `/uses/${atlasId}/edit`,
+      status: 200,
+      has: ['Edit use', 'Authors Atlas', 'hooks.example.org/atlas', 'Notify on'],
+      user: 'u1',
+    },
+    { path: `/uses/${atlasId}/edit`, status: 404, user: 'u2' },
+    {
+      path: '/settings/uses',
+      status: 200,
+      has: ['My uses', 'Authors Atlas', 'Review Tool'],
+      user: 'u1',
+    },
+    { path: '/org/settings/uses', status: 200, has: ['Our uses', 'Review Tool'], user: 'u1' },
+    {
+      path: '/org/settings/page',
+      status: 200,
+      has: ['Pinned under Used by', 'Review Tool'],
+      user: 'u1',
+    },
     { path: `/records/${adaHash}`, status: 200, has: ['Ada Lovelace', 'org/authors'] },
     { path: '/records/abc123', status: 404 },
     { path: `/schemas/${schemaId}`, status: 200, has: ['born', 'org/authors'] },
