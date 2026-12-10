@@ -19,9 +19,7 @@ export default function CollectionUsedByPage() {
         <CollectionNav
           owner={owner!}
           collection={collection!}
-          isPublic={data.public}
-          usedBy={uses.length}
-          starred={data.starred}
+          info={{ ...data, usedBy: uses.length }}
           isOwner={isOwner}
           active="used-by"
           version={data.latestVersion?.semver}
@@ -31,6 +29,7 @@ export default function CollectionUsedByPage() {
           uses={uses}
           heading="Built using this collection"
           org={owner!}
+          orgName={data.ownerName ?? owner!}
           members={isOwner}
           action={{ to: declare, label: 'Use this collection' }}
           empty={

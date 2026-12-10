@@ -80,7 +80,9 @@ export default function UsePage() {
           </div>
           {/* Quiet text actions, as on a collection's header; deleting is on the edit page. */}
           <div className="flex items-center gap-4 pt-1.5 text-sm">
+            {/* Keyed: its state starts from `initial`, so a new use gets a new button. */}
             <StarButton
+              key={use.id}
               path={`/api/uses/${use.id}/star`}
               initial={!!use.starred}
               label="this use"
@@ -218,7 +220,9 @@ export default function UsePage() {
           </section>
         )}
 
-        {use.canManage && use.webhook && <UseWebhookPanel useId={use.id} webhook={use.webhook} />}
+        {use.canManage && use.webhook && (
+          <UseWebhookPanel useId={use.id} webhook={use.webhook} isManager={!!use.isManager} />
+        )}
       </div>
     </BaseLayout>
   )

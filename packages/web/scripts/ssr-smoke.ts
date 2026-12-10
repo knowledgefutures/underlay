@@ -366,6 +366,8 @@ try {
       has: ['Review Tool', 'Authors Atlas', 'All 2', 'Edit pins'],
       user: 'u1',
     },
+    // A plain member sees the org's private use, but can't change the pins.
+    { path: '/org', status: 200, has: ['Review Tool', 'All 2'], lacks: ['Edit pins'], user: 'u2' },
     {
       path: '/org?tab=used-by',
       status: 200,
@@ -386,12 +388,28 @@ try {
         'Authors Atlas',
         'Use this collection',
       ],
+      // The private collection the use also lists is a count, never a name.
+      lacks: ['org/secret', 'Review Tool'],
     },
     {
       path: `/uses/${atlasId}`,
       status: 200,
-      has: ['Authors Atlas', 'Every author on a map.', 'Ada', 'org/authors'],
-      lacks: ['>Edit<', 'hooks.example.org', 'notify on'],
+      has: [
+        'Authors Atlas',
+        'Every author on a map.',
+        'Ada',
+        'org/authors',
+        'A private collection',
+      ],
+      lacks: ['>Edit<', 'hooks.example.org', 'notify on', 'org/secret'],
+    },
+    // A plain member: no editing, hiding, or webhook on someone else's use.
+    {
+      path: `/uses/${atlasId}`,
+      status: 200,
+      has: ['Authors Atlas', 'org/secret'],
+      lacks: ['>Edit<', 'Hide from', 'Take over', 'hooks.example.org', 'notify on'],
+      user: 'u2',
     },
     {
       path: `/uses/${atlasId}`,
@@ -444,9 +462,19 @@ try {
     },
     { path: '/org/settings/uses', status: 200, has: ['Our uses', 'Review Tool'], user: 'u1' },
     {
+      path: '/org/settings/uses',
+      status: 200,
+      // Members may see the org's uses (its private ones show them anyway); the list is
+      // for owners and admins.
+      has: ['Only organization owners and admins can see this.'],
+      user: 'u2',
+    },
+    {
       path: '/org/settings/page',
       status: 200,
-      has: ['Pinned under Used by', 'Review Tool'],
+      has: ['Pinned under Used by', 'Review Tool', 'Pinned collections'],
+      // One button saves the page, pins included.
+      lacks: ['Save pins'],
       user: 'u1',
     },
     { path: `/records/${adaHash}`, status: 200, has: ['Ada Lovelace', 'org/authors'] },

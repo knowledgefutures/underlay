@@ -51,9 +51,7 @@ export default function RecordPage() {
         <CollectionNav
           owner={owner!}
           collection={collection!}
-          isPublic={collectionData?.public}
-          usedBy={collectionData?.usedBy}
-          starred={collectionData?.starred}
+          info={collectionData}
           isOwner={!!isOwner}
           active="records"
           version={record.semver}

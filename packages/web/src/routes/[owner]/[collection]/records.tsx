@@ -22,9 +22,7 @@ export default function CollectionRecordsPage() {
         <CollectionNav
           owner={owner!}
           collection={collection!}
-          isPublic={collectionData?.public}
-          usedBy={collectionData?.usedBy}
-          starred={collectionData?.starred}
+          info={collectionData}
           isOwner={!!isOwner}
           active="records"
           version={version?.semver}

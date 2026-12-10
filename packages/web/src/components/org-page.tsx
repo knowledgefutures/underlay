@@ -726,18 +726,18 @@ export function UseThisData({
 
 /**
  * Uses in the sidebar, under Used by: the org's pins, in its order, as rows, then a link
- * to the tab with everything. Members also get a link to edit the pins.
+ * to the tab with everything. Owners and admins also get a link to edit the pins.
  */
 export function UsedBySidebar({
   owner,
   pinned,
   total,
-  member,
+  editPins,
 }: {
   owner: string
   pinned: UseView[]
   total: number
-  member: boolean
+  editPins: boolean
 }) {
   return (
     <section>
@@ -758,7 +758,7 @@ export function UsedBySidebar({
           ))}
         </ul>
       )}
-      {member && (
+      {editPins && (
         <p className="mt-2 text-xs">
           <Link to={`/${owner}/settings/page#pinned-uses`} className="text-link hover:underline">
             Edit pins

@@ -1,7 +1,8 @@
 /**
  * Org settings for the org's page (`/:owner/settings/page`): its cover (a color, and an
- * image over it, tinted or not), pinned collections, and a provenance note. The image
- * uploads when it's picked, as the logo does; the rest saves with the button.
+ * image over it, tinted or not), pinned collections, the uses pinned under Used by, and a
+ * provenance note. The image uploads when it's picked, as the logo does; the rest saves
+ * with the button.
  */
 import { type FormEvent, useState } from 'react'
 
@@ -12,16 +13,21 @@ import {
   type OrgCollection,
   OrgLogo,
 } from '~/components/org-page'
-import { Alert, Button, Checkbox, Input, Select } from '~/components/ui'
+import PinList from '~/components/PinList'
+import { Alert, Button, Checkbox, Input } from '~/components/ui'
+import { linkLabel, PrivatePill, UseImage, type UseView } from '~/components/uses'
 import { shrinkImage } from '~/lib/images'
 
 const MAX_PINNED = 4
+/** The server's MAX_PINNED_USES. */
+const MAX_PINNED_USES = 8
 
 export default function OrgPageSettings({
   owner,
   org,
   initial,
   collections,
+  usedBy,
 }: {
   owner: string
   /** The org as its page shows it, for the preview. */
@@ -34,6 +40,8 @@ export default function OrgPageSettings({
     provenanceNote: string | null
   }
   collections: OrgCollection[]
+  /** Everything the org's Used by lists, as its members see it, and its pins. */
+  usedBy: { uses: UseView[]; pinned: string[] }
 }) {
   const [coverColor, setCoverColor] = useState<string | null>(initial.coverColor)
   const [custom, setCustom] = useState(
@@ -42,6 +50,9 @@ export default function OrgPageSettings({
   const [pinned, setPinned] = useState<string[]>(
     initial.pinned.filter((id) => collections.some((c) => c.id === id)),
   )
+  const usesById = new Map(usedBy.uses.map((u) => [u.id, u]))
+  const [savedUsePins, setSavedUsePins] = useState(usedBy.pinned.filter((id) => usesById.has(id)))
+  const [usePins, setUsePins] = useState(savedUsePins)
   const [note, setNote] = useState(initial.provenanceNote ?? '')
   const [coverImageUrl, setCoverImageUrl] = useState(initial.coverImageUrl)
   const [coverTint, setCoverTint] = useState(initial.coverTint)
@@ -53,13 +64,8 @@ export default function OrgPageSettings({
   const unpinned = collections.filter((c) => !pinned.includes(c.id))
   const automatic = coverColorFor({ slug: owner, coverColor: null })
 
-  const move = (i: number, by: number) =>
-    setPinned((p) => {
-      const next = [...p]
-      const [id] = next.splice(i, 1)
-      next.splice(i + by, 0, id!)
-      return next
-    })
+  // A hidden use can't be pinned.
+  const unpinnedUses = usedBy.uses.filter((u) => !usePins.includes(u.id) && !u.hidden)
 
   async function save(e: FormEvent) {
     e.preventDefault()
@@ -72,12 +78,21 @@ export default function OrgPageSettings({
         credentials: 'include',
         body: JSON.stringify({ coverColor, coverTint, pinned, provenanceNote: note }),
       })
-      const body = await res.json().catch(() => ({}))
-      setMessage(
-        res.ok
-          ? { ok: true, text: 'Page settings saved.' }
-          : { ok: false, text: body.error ?? 'Save failed.' },
-      )
+      let body = await res.json().catch(() => ({}))
+      if (!res.ok) return setMessage({ ok: false, text: body.error ?? 'Save failed.' })
+      if (usePins.join() !== savedUsePins.join()) {
+        const pins = await fetch(`/api/accounts/${owner}/pinned-uses`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ pinned: usePins }),
+        })
+        body = await pins.json().catch(() => ({}))
+        if (!pins.ok)
+          return setMessage({ ok: false, text: body.error ?? 'The pinned uses were not saved.' })
+        setSavedUsePins(usePins)
+      }
+      setMessage({ ok: true, text: 'Page settings saved.' })
     } finally {
       setSaving(false)
     }
@@ -252,69 +267,72 @@ export default function OrgPageSettings({
           Up to {MAX_PINNED}, shown as small cards above the list of all collections. With none
           pinned, the page shows just the list.
         </p>
-        {pinned.length > 0 && (
-          <ol className="border-rule rounded-surface mb-3 border">
-            {pinned.map((id, i) => (
-              <li
-                key={id}
-                className="border-rule flex items-center gap-2 border-b px-3 py-2 last:border-b-0"
-              >
-                <span className="min-w-0 flex-1 truncate text-sm">
-                  <span className="font-medium">{byId.get(id)?.name}</span>{' '}
-                  <span className="text-ink-muted font-mono text-xs">{byId.get(id)?.slug}</span>
-                </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={i === 0}
-                  onClick={() => move(i, -1)}
-                  aria-label={`Move ${byId.get(id)?.name} up`}
-                >
-                  Up
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={i === pinned.length - 1}
-                  onClick={() => move(i, 1)}
-                  aria-label={`Move ${byId.get(id)?.name} down`}
-                >
-                  Down
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setPinned((p) => p.filter((x) => x !== id))}
-                  aria-label={`Unpin ${byId.get(id)?.name}`}
-                >
-                  Unpin
-                </Button>
-              </li>
-            ))}
-          </ol>
-        )}
-        {pinned.length < MAX_PINNED && unpinned.length > 0 && (
-          <div className="flex items-center gap-2">
-            <label htmlFor="pin-add" className="text-sm">
-              Pin
-            </label>
-            <Select
-              id="pin-add"
-              value=""
-              onChange={(e) => e.target.value && setPinned((p) => [...p, e.target.value])}
-            >
-              <option value="">Choose a collection</option>
-              {unpinned.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.public ? '' : ' (private)'}
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
+        <PinList
+          id="pin-add"
+          pins={pinned}
+          onChange={setPinned}
+          max={MAX_PINNED}
+          nameOf={(id) => byId.get(id)?.name ?? id}
+          row={(id) => (
+            <span className="min-w-0 flex-1 truncate text-sm">
+              <span className="font-medium">{byId.get(id)?.name}</span>{' '}
+              <span className="text-ink-muted font-mono text-xs">{byId.get(id)?.slug}</span>
+            </span>
+          )}
+          choices={unpinned.map((c) => ({
+            id: c.id,
+            label: `${c.name}${c.public ? '' : ' (private)'}`,
+          }))}
+          choose="Choose a collection"
+        />
         {collections.length === 0 && (
           <p className="text-ink-muted text-sm">No collections to pin yet.</p>
+        )}
+      </fieldset>
+
+      <fieldset id="pinned-uses">
+        <legend className="mb-1 text-sm font-medium">Pinned under Used by</legend>
+        <p className="text-ink-muted mb-3 text-xs">
+          Up to {MAX_PINNED_USES}, shown as rows in the page's sidebar: anything built using the
+          organization's collections, other people's too. Private ones show only to members.
+        </p>
+        <PinList
+          id="use-pin-add"
+          pins={usePins}
+          onChange={setUsePins}
+          max={MAX_PINNED_USES}
+          nameOf={(id) => usesById.get(id)?.name ?? id}
+          row={(id) => {
+            const u = usesById.get(id)!
+            return (
+              <>
+                <div className="border-rule rounded-surface relative h-9 w-9 shrink-0 overflow-hidden border">
+                  <UseImage use={u} sizes="36px" letter="text-sm" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-baseline gap-2">
+                    <span className="truncate text-sm font-medium">{u.name}</span>
+                    {!u.public && <PrivatePill />}
+                  </div>
+                  <p className="text-ink-muted truncate text-xs">
+                    {u.link ? <span className="font-mono">{linkLabel(u.link)}</span> : null}
+                    {u.org?.slug !== owner &&
+                      ` ${u.link ? '· ' : ''}${u.org?.name ?? u.madeBy.name}`}
+                  </p>
+                </div>
+              </>
+            )
+          }}
+          choices={unpinnedUses.map((u) => ({
+            id: u.id,
+            label: `${u.name}${u.org?.slug === owner ? '' : ` (${u.org?.name ?? u.madeBy.name})`}${u.public ? '' : ' (private)'}`,
+          }))}
+          choose="Choose a use"
+        />
+        {usedBy.uses.length === 0 && (
+          <p className="text-ink-muted text-sm">
+            Nothing is listed as built using these collections yet.
+          </p>
         )}
       </fieldset>
 

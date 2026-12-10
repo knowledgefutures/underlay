@@ -16,9 +16,7 @@ export default function VersionAssetsPage() {
         <CollectionNav
           owner={owner!}
           collection={collection!}
-          isPublic={collectionData?.public}
-          usedBy={collectionData?.usedBy}
-          starred={collectionData?.starred}
+          info={collectionData}
           isOwner={!!isOwner}
           active="assets"
           version={version.semver}

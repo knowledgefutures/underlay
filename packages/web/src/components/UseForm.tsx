@@ -48,11 +48,14 @@ async function lookUp(key: string): Promise<PickedCollection | null> {
 export default function UseForm({
   use,
   initialCollections,
+  unseen = 0,
   initialFor,
 }: {
   /** The use being edited; absent to declare a new one. */
   use?: UseView
   initialCollections: PickedCollection[]
+  /** Collections it lists that the editor can't read: not shown, and kept as they are. */
+  unseen?: number
   /** The org slug the For field starts on. */
   initialFor?: string | null
 }) {
@@ -84,14 +87,22 @@ export default function UseForm({
   const [preview, setPreview] = useState<string | null>(null)
   const [webhookUrl, setWebhookUrl] = useState(use?.webhook?.url ?? '')
   const [webhookEnabled, setWebhookEnabled] = useState(use?.webhook?.enabled ?? true)
-  /** A new webhook's secret, shown once after saving. */
-  const [secret, setSecret] = useState<{ id: string; value: string } | null>(null)
+  /** A new webhook's secret, shown once after saving, with an image that failed to upload. */
+  const [secret, setSecret] = useState<{
+    id: string
+    value: string
+    imageError: string | null
+  } | null>(null)
+  /** Once declared, saving again edits it, never declares a second one. */
+  const [savedId, setSavedId] = useState<string | null>(use?.id ?? null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Collections in the person's orgs, offered as they type.
+  // Collections in the person's orgs, offered as they type: fetched when they first do.
   const [suggestions, setSuggestions] = useState<string[]>([])
+  const [wantSuggestions, setWantSuggestions] = useState(false)
   useEffect(() => {
+    if (!wantSuggestions) return
     const orgs = ((currentUser?.orgs ?? []) as { slug: string }[]).slice(0, 10)
     void Promise.all(
       orgs.map((o) =>
@@ -101,7 +112,7 @@ export default function UseForm({
           .catch(() => [] as string[]),
       ),
     ).then((lists) => setSuggestions(lists.flat()))
-  }, [currentUser])
+  }, [currentUser, wantSuggestions])
 
   useEffect(() => {
     if (!image) return setPreview(null)
@@ -138,7 +149,7 @@ export default function UseForm({
         link: link.trim() || null,
         description: description.trim() || null,
         public: isPublic,
-        ...(use && !use.canManage ? {} : { org: forOrg || null }),
+        org: forOrg || null,
         collections: collections.map((c) => ({
           collection: c.key,
           major: c.major,
@@ -149,14 +160,16 @@ export default function UseForm({
         webhookEnabled,
       }
       if (use && (use.org?.slug ?? '') === forOrg) delete (body as { org?: unknown }).org
-      const res = await fetch(use ? `/api/uses/${use.id}` : '/api/uses', {
-        method: use ? 'PATCH' : 'POST',
+      const res = await fetch(savedId ? `/api/uses/${savedId}` : '/api/uses', {
+        method: savedId ? 'PATCH' : 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       })
       const saved = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(saved.error ?? 'Could not save')
+      setSavedId(saved.id)
+      let imageError: string | null = null
       if (image) {
         const form = new FormData()
         form.append('image', await shrinkImage(image, 1280))
@@ -165,16 +178,19 @@ export default function UseForm({
           credentials: 'include',
           body: form,
         })
-        if (!up.ok) {
+        if (up.ok) setImage(null)
+        else {
           const b = await up.json().catch(() => ({}))
-          throw new Error(`Saved, but the image wasn't: ${b.error ?? 'upload failed'}`)
+          imageError = `Saved, but the image wasn't: ${b.error ?? 'upload failed'}`
         }
       }
+      // The secret comes back this once: show it even when the image failed.
       if (saved.webhookSecret) {
-        setSecret({ id: saved.id, value: saved.webhookSecret })
+        setSecret({ id: saved.id, value: saved.webhookSecret, imageError })
         setSaving(false)
         return
       }
+      if (imageError) throw new Error(imageError)
       void navigate(`/uses/${saved.id}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -183,11 +199,21 @@ export default function UseForm({
   }
 
   const flagsVisible = !!webhookUrl.trim()
+  // Where the webhook sends is its manager's call alone (the server refuses anyone else).
+  const webhookLocked = !!use && !use.isManager
+  const manager = use?.managedBy?.name ?? use?.madeBy.name
+  const forName =
+    manageable.find((o) => o.slug === forOrg)?.displayName ??
+    (use?.org?.slug === forOrg ? use.org.name : forOrg)
+  // Who it's for is its manager's call, and a use for nobody is its maker's own.
+  const forLocked = !!use && !use.isManager
+  const offerJustYou = !use || !use.org || (!!use.isManager && !use.managedBy)
 
   if (secret)
     return (
       <div className="flex flex-col gap-4">
         <Alert variant="success">Saved. Its webhook is set up.</Alert>
+        {secret.imageError && <Alert variant="error">{secret.imageError}</Alert>}
         <div>
           <p className="mb-1.5 text-sm font-medium">Webhook secret</p>
           <div className="bg-parchment-dark/60 border-rule rounded-control flex items-center gap-2 border px-2.5 py-1.5">
@@ -298,7 +324,7 @@ export default function UseForm({
             <span>
               Private{' '}
               <span className="text-ink-muted text-xs">
-                {forOrg ? `Shown only to ${forOrg}'s members.` : 'Shown only to you.'}
+                {forOrg ? `Shown only to ${forName}'s members.` : 'Shown only to you.'}
               </span>
             </span>
           </label>
@@ -308,16 +334,20 @@ export default function UseForm({
       <Field
         label="For"
         htmlFor="use-for"
-        hint="Made for an organization, its admins can edit it too, and its members see it when it's private."
+        hint={
+          forLocked
+            ? `Only its manager, ${manager}, can change who it's for.`
+            : "Made for an organization, its admins can edit it too, and its members see it when it's private."
+        }
       >
         <select
           id="use-for"
           value={forOrg}
           onChange={(e) => setForOrg(e.target.value)}
-          disabled={!!use && !use.canManage}
+          disabled={forLocked}
           className="border-rule bg-parchment rounded-control w-full border px-3 py-2 text-sm"
         >
-          <option value="">Just you</option>
+          {offerJustYou && <option value="">Just you</option>}
           {use?.org && !manageable.some((o) => o.slug === use.org!.slug) && (
             <option value={use.org.slug}>{use.org.name}</option>
           )}
@@ -378,6 +408,12 @@ export default function UseForm({
             ))}
           </ul>
         )}
+        {unseen > 0 && (
+          <p className="text-ink-muted mb-3 text-xs">
+            And {unseen === 1 ? 'a private collection' : `${unseen} private collections`} you can't
+            see, kept as {unseen === 1 ? 'it is' : 'they are'}.
+          </p>
+        )}
         <div className="flex gap-2">
           <label htmlFor="use-add" className="sr-only">
             Add a collection
@@ -387,6 +423,7 @@ export default function UseForm({
             list="use-suggestions"
             value={adding}
             onChange={(e) => setAdding(e.target.value)}
+            onFocus={() => setWantSuggestions(true)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()
@@ -427,13 +464,14 @@ export default function UseForm({
           aria-label="Webhook URL"
           value={webhookUrl}
           maxLength={500}
+          readOnly={webhookLocked}
           onChange={(e) => setWebhookUrl(e.target.value)}
           placeholder="https://"
         />
         <p className="text-ink-muted mt-1 text-xs">
-          Optional. One URL for all its collections, sent a signed POST when one publishes a version
-          of a kind ticked above (major: schemas, minor: records, patch: metadata), including
-          versions your own tool pushed. Private collections only while you can read them.
+          {webhookLocked
+            ? `Only its manager, ${manager}, can change where it sends: its deliveries carry news of the private collections they can read. You can turn deliveries off.`
+            : 'Optional. One URL for all its collections, sent a signed POST when one publishes a version of a kind checked above (major: schemas, minor: records, patch: metadata), including versions your own tool pushed. Private collections only while you can read them.'}
         </p>
         {flagsVisible && use?.webhook && (
           <label className="mt-2 flex items-center gap-2 text-sm">

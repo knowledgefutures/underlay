@@ -24,7 +24,8 @@ export default function EditUsePage() {
     }
     void navigate(use.org ? `/${use.org.slug}/settings/uses` : '/settings/uses')
   }
-  // A collection the editor can't read can't be kept: the API takes only readable ones.
+  // Collections the editor can't read aren't shown or sent; the API keeps them as they are.
+  const unseen = use.collections.filter((c) => !c.slug).length
   const collections: PickedCollection[] = use.collections
     .filter((c) => c.slug)
     .map((c) => ({
@@ -45,7 +46,7 @@ export default function EditUsePage() {
           <span className="text-ink-muted">/ edit</span>
         </p>
         <h1 className="mb-6 text-xl font-semibold tracking-tight">Edit use</h1>
-        <UseForm use={use} initialCollections={collections} />
+        <UseForm use={use} initialCollections={collections} unseen={unseen} />
 
         <section className="mt-12">
           <div className="rounded-surface border border-red-200 p-4">

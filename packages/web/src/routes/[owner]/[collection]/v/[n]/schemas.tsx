@@ -16,9 +16,7 @@ export default function VersionSchemasPage() {
         <CollectionNav
           owner={owner!}
           collection={collection!}
-          isPublic={data.public}
-          usedBy={data.usedBy}
-          starred={data.starred}
+          info={data}
           isOwner={!!isOwner}
           active="schemas"
           version={schemasData?.semver}

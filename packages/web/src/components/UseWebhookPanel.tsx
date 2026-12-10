@@ -1,39 +1,25 @@
 /**
  * A use's webhook, on its page, for those who manage it: where it goes, whether it's on,
- * the latest deliveries (each retryable), a test ping, and a new secret, shown once.
+ * the latest deliveries (each retryable), a test ping, and, for its manager, a new secret,
+ * shown once. Org admins who aren't its manager see a private collection's deliveries
+ * unnamed, and can't rotate the secret (the server refuses).
  */
 import { useCallback, useEffect, useState } from 'react'
 
 import { CopyButton } from '~/components/copy-button'
-import { Alert, Button, Table, Td, Th } from '~/components/ui'
+import { type Delivery, DeliveriesTable } from '~/components/DeliveriesTable'
+import { Alert, Button } from '~/components/ui'
 import type { UseWebhook } from '~/components/uses'
 import { formatDateTime } from '~/lib/format'
-
-interface Delivery {
-  id: string
-  event: string
-  collection: string | null
-  semver: string | null
-  bumpType: string | null
-  status: 'pending' | 'success' | 'failed'
-  attempts: number
-  responseCode: number | null
-  error: string | null
-  createdAt: string
-}
-
-const STATUS = {
-  pending: 'text-ink-muted',
-  success: 'text-green-800',
-  failed: 'text-red-700',
-}
 
 export default function UseWebhookPanel({
   useId,
   webhook,
+  isManager,
 }: {
   useId: string
   webhook: UseWebhook
+  isManager: boolean
 }) {
   const [deliveries, setDeliveries] = useState<Delivery[] | null>(null)
   const [secret, setSecret] = useState<string | null>(null)
@@ -82,16 +68,18 @@ export default function UseWebhookPanel({
         >
           Send a test
         </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={async () => {
-            const b = await post('webhook/secret')
-            if (b?.webhookSecret) setSecret(b.webhookSecret)
-          }}
-        >
-          New secret
-        </Button>
+        {isManager && (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={async () => {
+              const b = await post('webhook/secret')
+              if (b?.webhookSecret) setSecret(b.webhookSecret)
+            }}
+          >
+            New secret
+          </Button>
+        )}
       </div>
       {message && (
         <Alert variant={message.ok ? 'success' : 'error'} className="mt-3">
@@ -116,52 +104,12 @@ export default function UseWebhookPanel({
       ) : deliveries.length === 0 ? (
         <p className="text-ink-muted text-sm">None yet.</p>
       ) : (
-        <Table dense>
-          <thead>
-            <tr>
-              <Th>When</Th>
-              <Th>What</Th>
-              <Th>Result</Th>
-              <Th />
-            </tr>
-          </thead>
-          <tbody>
-            {deliveries.map((d) => (
-              <tr key={d.id}>
-                <Td className="whitespace-nowrap">{formatDateTime(d.createdAt)}</Td>
-                <Td>
-                  {d.event === 'ping' ? (
-                    'Test'
-                  ) : (
-                    <>
-                      <span className="font-mono">{d.collection}</span> {d.semver}
-                      {d.bumpType && <span className="text-ink-muted"> ({d.bumpType})</span>}
-                    </>
-                  )}
-                </Td>
-                <Td className={STATUS[d.status]}>
-                  {d.status}
-                  {d.responseCode ? ` · ${d.responseCode}` : ''}
-                  {d.status === 'failed' && d.error && !d.responseCode ? ` · ${d.error}` : ''}
-                  {d.attempts > 1 ? ` · ${d.attempts} tries` : ''}
-                </Td>
-                <Td className="text-right">
-                  {d.status === 'failed' && (
-                    <Button
-                      size="sm"
-                      variant="link"
-                      onClick={async () => {
-                        if (await post(`deliveries/${d.id}/retry`)) setTimeout(load, 1500)
-                      }}
-                    >
-                      Retry
-                    </Button>
-                  )}
-                </Td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+        <DeliveriesTable
+          deliveries={deliveries}
+          onRetry={async (id) => {
+            if (await post(`deliveries/${id}/retry`)) setTimeout(load, 1500)
+          }}
+        />
       )}
     </section>
   )

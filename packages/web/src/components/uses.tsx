@@ -36,6 +36,8 @@ export interface UseView {
   createdAt: string
   updatedAt: string
   canManage: boolean
+  /** The viewer is its manager: they alone set where its webhook sends and see its secret. */
+  isManager?: boolean
   needsClaim?: boolean
   managedBy?: { name: string } | null
   takenOverAt?: string | null
@@ -278,6 +280,7 @@ export function UsedByList({
   uses,
   heading,
   org,
+  orgName,
   members,
   action,
   empty,
@@ -285,6 +288,8 @@ export function UsedByList({
   uses: UseView[]
   heading: string
   org: string
+  /** The org's name, for its chip. */
+  orgName: string
   /** Show the Private chip. */
   members: boolean
   action?: { to: string; label: string } | null
@@ -304,7 +309,7 @@ export function UsedByList({
   }, [uses, org])
   const chips: [Filter, string, number][] = [
     ['all', 'All', groups.all.length],
-    ['own', org, groups.own.length],
+    ['own', orgName, groups.own.length],
     ['others', 'Others', groups.others.length],
   ]
   if (members && groups.private.length) chips.push(['private', 'Private', groups.private.length])

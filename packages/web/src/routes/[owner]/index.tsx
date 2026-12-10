@@ -36,11 +36,14 @@ export default function OwnerPage() {
     collections: OrgCollection[]
     members: OrgMember[]
     activity: OrgActivity[]
-    usedBy: { uses: UseView[]; pinned: string[] }
+    usedBy: { count: number; uses: UseView[]; pinned: string[] }
     origin: string
   }
 
-  const isMember = currentUser?.orgs?.some((o: any) => o.slug === owner) ?? false
+  const role: string | undefined = currentUser?.orgs?.find((o: any) => o.slug === owner)?.role
+  const isMember = role !== undefined
+  // Owners and admins: they change the page's pins and declare uses for the org.
+  const isOrgAdmin = role === 'owner' || role === 'admin'
   // Members and KF admins see the settings link.
   const canManage = useIsOwner(owner)
   const slug = account.slug
@@ -60,8 +63,7 @@ export default function OwnerPage() {
   if (collections.length)
     tabs.push({ id: 'collections', label: 'Collections', count: collections.length })
   // Members see it empty too, to declare the first.
-  if (usedBy.uses.length || isMember)
-    tabs.push({ id: 'used-by', label: 'Used by', count: usedBy.uses.length })
+  if (usedBy.count || isMember) tabs.push({ id: 'used-by', label: 'Used by', count: usedBy.count })
   if (members.length) tabs.push({ id: 'members', label: 'Members', count: members.length })
   if (activity.length) tabs.push({ id: 'activity', label: 'Activity' })
   const asked = params.get('tab') as OrgTab | null
@@ -94,8 +96,17 @@ export default function OwnerPage() {
         uses={usedBy.uses}
         heading={`Built using ${account.displayName}'s collections`}
         org={slug}
+        orgName={account.displayName}
         members={isMember}
-        action={isMember ? { to: `/uses/new?for=${slug}`, label: 'Declare new use' } : null}
+        action={
+          isMember
+            ? {
+                // Only owners and admins can declare one for the org; members declare their own.
+                to: isOrgAdmin ? `/uses/new?for=${slug}` : '/uses/new',
+                label: 'Declare new use',
+              }
+            : null
+        }
         empty={
           <EmptyState>
             Nothing is listed as built using {account.displayName}'s collections yet.
@@ -141,14 +152,14 @@ export default function OwnerPage() {
           className={`min-w-0 flex-[1_1_16rem] flex-col gap-8 ${tab === 'used-by' ? 'hidden' : 'flex'}`}
         >
           {account.bio && <AboutSection bio={account.bio} />}
-          {usedBy.uses.length > 0 && (
+          {usedBy.count > 0 && (
             <UsedBySidebar
               owner={slug}
               pinned={usedBy.pinned
                 .map((id) => usedBy.uses.find((u) => u.id === id))
                 .filter((u): u is UseView => !!u)}
-              total={usedBy.uses.length}
-              member={isMember}
+              total={usedBy.count}
+              editPins={isOrgAdmin}
             />
           )}
           {members.length > 0 && tab !== 'members' && (

@@ -104,9 +104,7 @@ export default function CollectionDiffPage() {
         <CollectionNav
           owner={owner!}
           collection={collection!}
-          isPublic={data.public}
-          usedBy={data.usedBy}
-          starred={data.starred}
+          info={data}
           isOwner={!!isOwner}
           active="versions"
           version={latestSemver || undefined}

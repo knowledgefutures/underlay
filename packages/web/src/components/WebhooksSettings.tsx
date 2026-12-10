@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 
-import { Alert, Badge, Button, Checkbox, Input, Table, Td, Th } from '~/components/ui'
+import { type Delivery, DeliveriesTable } from '~/components/DeliveriesTable'
+import { Alert, Badge, Button, Checkbox, Input } from '~/components/ui'
 import { formatDateTime } from '~/lib/format'
 
 const BUMP_TYPES = ['major', 'minor', 'patch'] as const
@@ -13,26 +14,6 @@ interface Webhook {
   enabled: boolean
   createdAt: string
   lastDeliveryAt: string | null
-}
-
-interface Delivery {
-  id: string
-  event: string
-  semver: string | null
-  bumpType: string
-  status: 'pending' | 'success' | 'failed'
-  attempts: number
-  responseCode: number | null
-  error: string | null
-  durationMs: number | null
-  createdAt: string
-  deliveredAt: string | null
-}
-
-const STATUS_STYLES: Record<Delivery['status'], string> = {
-  success: 'text-green-700',
-  failed: 'text-red-700',
-  pending: 'text-ink-muted',
 }
 
 export default function WebhooksSettings({
@@ -275,50 +256,10 @@ export default function WebhooksSettings({
                   ) : (deliveries[hook.id]?.length ?? 0) === 0 ? (
                     <p className="text-ink-muted text-xs">No deliveries yet.</p>
                   ) : (
-                    <Table dense>
-                      <thead>
-                        <tr>
-                          <Th>When</Th>
-                          <Th>Event</Th>
-                          <Th>Status</Th>
-                          <Th>Code</Th>
-                          <Th>Attempts</Th>
-                          <Th></Th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {deliveries[hook.id]!.map((d) => (
-                          <tr key={d.id} className="align-top">
-                            <Td className="text-ink-muted whitespace-nowrap">
-                              {formatDateTime(d.createdAt)}
-                            </Td>
-                            <Td>
-                              {d.event}
-                              {d.semver && <span className="text-ink-muted"> · {d.semver}</span>}
-                            </Td>
-                            <Td className={`font-medium ${STATUS_STYLES[d.status]}`}>
-                              {d.status}
-                              {d.error && d.status === 'failed' && (
-                                <span className="text-ink-muted block font-normal">{d.error}</span>
-                              )}
-                            </Td>
-                            <Td>{d.responseCode ?? '—'}</Td>
-                            <Td>{d.attempts}</Td>
-                            <Td>
-                              {d.status !== 'success' && (
-                                <Button
-                                  variant="link"
-                                  size="sm"
-                                  onClick={() => handleRetry(hook.id, d.id)}
-                                >
-                                  Retry
-                                </Button>
-                              )}
-                            </Td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </Table>
+                    <DeliveriesTable
+                      deliveries={deliveries[hook.id]!}
+                      onRetry={(id) => void handleRetry(hook.id, id)}
+                    />
                   )}
                 </div>
               </details>

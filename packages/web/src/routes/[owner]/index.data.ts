@@ -11,16 +11,18 @@ export const handle = {
 export async function loader({ params, request }: LoaderFunctionArgs) {
   const api = loaderApi(request)
   const owner = params.owner!
+  // The Used by tab lists every use; every other tab shows only the pins and a count.
+  const usedByTab = new URL(request.url).searchParams.get('tab') === 'used-by'
 
   const [account, collections, members, activity, usedBy] = await Promise.all([
     api.json(`/api/accounts/${owner}`, null),
     api.json<OrgCollection[]>(`/api/accounts/${owner}/collections`, []),
     api.json(`/api/accounts/${owner}/members`, []),
     api.json(`/api/accounts/${owner}/activity?limit=20`, []),
-    api.json<{ uses: UseView[]; pinned: string[] }>(`/api/accounts/${owner}/used-by`, {
-      uses: [],
-      pinned: [],
-    }),
+    api.json<{ count: number; uses: UseView[]; pinned: string[] }>(
+      `/api/accounts/${owner}/used-by${usedByTab ? '' : '?only=pinned'}`,
+      { count: 0, uses: [], pinned: [] },
+    ),
   ])
   if (!account) throw new Response('Not Found', { status: 404 })
 

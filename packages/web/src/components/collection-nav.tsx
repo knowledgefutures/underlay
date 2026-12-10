@@ -114,28 +114,30 @@ function VersionPicker({
 export function CollectionNav({
   owner,
   collection,
-  isPublic,
+  info,
   isOwner = false,
   active,
   version,
   isLatest = true,
-  usedBy,
-  starred,
 }: {
   owner: string
   collection: string
-  isPublic?: boolean
+  /**
+   * The collection as GET /api/collections/:owner/:slug gives it, for the header: whether
+   * it's public, how many uses its Used by tab lists (the tab's count), and whether the
+   * signed-in viewer starred it (absent hides Star). Absent while it loads.
+   */
+  info?: { public?: boolean; usedBy?: number; starred?: boolean } | null
   isOwner?: boolean
   active: 'overview' | 'records' | 'schemas' | 'assets' | 'versions' | 'used-by'
-  /** How many uses its Used by tab lists, for the tab's count. */
-  usedBy?: number
-  /** Whether the signed-in viewer starred it; undefined hides the Star button. */
-  starred?: boolean
   /** The version currently in context (defaults to latest). Absent on empty collections. */
   version?: string
   /** Whether the version in context is the latest ready version. */
   isLatest?: boolean
 }) {
+  const isPublic = info?.public
+  const usedBy = info?.usedBy
+  const starred = info?.starred
   // No -mb-px here: inside a scroll container it would overflow vertically by
   // 1px and make the row scrollable. The wrapper carries the offset instead.
   const linkClass =
@@ -197,6 +199,7 @@ export function CollectionNav({
         <div className="flex shrink-0 items-center gap-4 pt-1 text-sm">
           {starred !== undefined && (
             <StarButton
+              key={`${owner}/${collection}`}
               path={`/api/collections/${owner}/${collection}/star`}
               initial={starred}
               label="this collection"
