@@ -1,16 +1,24 @@
 /**
  * The pieces of an organization's page (`/:owner`): its header, the collections it pinned,
  * the list of all its collections, and the sidebar. Every org's page has that same shape;
- * only search, sort and tag filters wait until there are enough collections to need them.
+ * only search and sort wait until there are enough collections to need them.
  */
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
 
-import { ButtonLink, EmptyState, Input, Select } from '~/components/ui'
+import { ButtonLink, EmptyState, inputClasses, Select } from '~/components/ui'
 import { UseSideRow, type UseView } from '~/components/uses'
 import { formatBytesFixed, formatCount, formatDate, tagLabel } from '~/lib/format'
 import { useSizedImage } from '~/lib/images'
 import { renderMarkdown } from '~/lib/markdown'
+import {
+  completeTag,
+  parseSearch,
+  tagKey,
+  tagMatches,
+  toggleTag,
+  typingTag,
+} from '~/lib/tag-search'
 
 export interface OrgAccount {
   id: string
@@ -361,13 +369,13 @@ export function orgSummary(collections: OrgCollection[]): string[] {
 function CollectionCard({
   owner,
   c,
-  tag,
+  tags: selected = [],
   onTag,
 }: {
   owner: string
   c: OrgCollection
-  /** The tag the list is filtered to, if any. */
-  tag?: string | null
+  /** The tag keys the list is filtered to (lib/tag-search.ts tagKey). */
+  tags?: string[]
   onTag?: (tag: string) => void
 }) {
   const details = [
@@ -422,11 +430,15 @@ function CollectionCard({
             <button
               key={t}
               type="button"
-              aria-pressed={tag === t}
-              title={`Show collections tagged ${tagLabel(t)}`}
+              aria-pressed={selected.includes(tagKey(t))}
+              title={
+                selected.includes(tagKey(t))
+                  ? `Stop filtering by ${tagLabel(t)}`
+                  : `Show collections tagged ${tagLabel(t)}`
+              }
               onClick={() => onTag(t)}
               className={`cursor-pointer rounded-full border px-2.5 text-[11.5px] leading-5 transition-colors ${
-                tag === t
+                selected.includes(tagKey(t))
                   ? 'border-ink bg-ink text-parchment'
                   : 'border-rule text-ink-muted hover:border-ink-muted hover:text-ink'
               }`}
@@ -453,7 +465,29 @@ function CollectionCard({
 
 type Sort = 'records' | 'recent' | 'name'
 
-/** Every collection, as cards; with search, sort and tag filters when `controls`. */
+/** Tag suggestions shown while typing `tag:`. */
+const SUGGESTIONS = 8
+
+/** The search in the page's URL (`?q=`), kept without a navigation so the page doesn't reload. */
+function useUrlSearch(): [string, (q: string) => void] {
+  const [params] = useSearchParams()
+  const [q, setQ] = useState(params.get('q') ?? '')
+  const set = (next: string) => {
+    setQ(next)
+    if (typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    if (next.trim()) url.searchParams.set('q', next.trim())
+    else url.searchParams.delete('q')
+    window.history.replaceState(window.history.state, '', url)
+  }
+  return [q, set]
+}
+
+/**
+ * Every collection, as cards; with search and sort when `controls`. The search takes plain
+ * words and tag terms (`tag:conservation`; lib/tag-search.ts), and a tag on a card adds or
+ * removes its term, so there's no row of tag buttons.
+ */
 export function CollectionsBrowser({
   owner,
   collections,
@@ -463,32 +497,27 @@ export function CollectionsBrowser({
   owner: string
   collections: OrgCollection[]
   newCollection: boolean
-  /** Search, sort and tag filters: for an org with enough collections to need them. */
+  /** Search and sort: for an org with enough collections to need them. */
   controls: boolean
 }) {
-  const [q, setQ] = useState('')
-  const [tag, setTag] = useState<string | null>(null)
+  const [q, setQ] = useUrlSearch()
   const [sort, setSort] = useState<Sort>('records')
+  const [focused, setFocused] = useState(false)
+  const [active, setActive] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
 
-  const tags = useMemo(() => {
+  // Every tag with how many collections have it, most used first.
+  const allTags = useMemo(() => {
     const counts = new Map<string, number>()
     for (const c of collections) for (const t of c.tags) counts.set(t, (counts.get(t) ?? 0) + 1)
-    // A tag every collection has filters nothing out.
-    return [...counts.entries()]
-      .filter(([, count]) => count < collections.length)
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, 8)
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   }, [collections])
-  // A tag picked from a card stays in the row even when it isn't one of the eight.
-  const tagRow =
-    tag && !tags.some(([t]) => t === tag)
-      ? [[tag, collections.filter((c) => c.tags.includes(tag)).length] as const, ...tags]
-      : tags
 
+  const parsed = useMemo(() => parseSearch(q), [q])
   const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase()
+    const needle = parsed.text.toLowerCase()
     return collections
-      .filter((c) => !tag || c.tags.includes(tag))
+      .filter((c) => parsed.tags.every((key) => c.tags.some((t) => tagMatches(t, key))))
       .filter(
         (c) =>
           !needle ||
@@ -504,16 +533,39 @@ export function CollectionsBrowser({
             ? (b.lastPushAt ?? '').localeCompare(a.lastPushAt ?? '')
             : (b.recordCount ?? -1) - (a.recordCount ?? -1),
       )
-  }, [collections, q, tag, sort])
+  }, [collections, parsed, sort])
 
-  const chip = (on: boolean) =>
-    `inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors ${
-      on
-        ? 'border-ink bg-ink text-parchment'
-        : 'border-rule text-ink-light hover:text-ink hover:bg-parchment-dark'
-    }`
+  // While a tag term is being typed: the tags it could be, not already in the search.
+  const typing = typingTag(q)
+  const suggestions = useMemo(() => {
+    if (!typing) return []
+    const prefix = tagKey(typing.prefix)
+    // Tags already in the search before the one being typed.
+    const done = parseSearch(q.slice(0, typing.start)).tags
+    return allTags
+      .filter(
+        ([t]) =>
+          !done.includes(tagKey(t)) &&
+          (tagKey(t).startsWith(prefix) || tagKey(tagLabel(t)).startsWith(prefix)),
+      )
+      .slice(0, SUGGESTIONS)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allTags, q])
+  const open = focused && suggestions.length > 0
+
+  const pick = (tag: string) => {
+    setQ(completeTag(q, tag))
+    setActive(0)
+    inputRef.current?.focus()
+  }
+  const onTag = (tag: string) => setQ(toggleTag(q, tag))
   const filtered = shown.length !== collections.length
-  const pickTag = (t: string) => setTag(tag === t ? null : t)
+  const tagNames = parsed.tags.map((key) => {
+    const found = allTags.find(([t]) => tagMatches(t, key))
+    return tagLabel(found ? found[0] : key)
+  })
+  // The placeholder shows the syntax with a tag this org actually uses.
+  const example = allTags[0]?.[0]
 
   return (
     <section>
@@ -527,21 +579,80 @@ export function CollectionsBrowser({
           </ButtonLink>
         )}
       </div>
-      {/* Search and sort on one line; the tags one row under them, scrolling sideways
-          when there are many, so the controls never outgrow the list. */}
       {controls && (
         <div className="flex gap-2">
-          <label htmlFor="org-search" className="sr-only">
-            Search collections
-          </label>
-          <Input
-            id="org-search"
-            type="search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search collections"
-            className="min-w-0 flex-1"
-          />
+          <div className="relative min-w-0 flex-1">
+            <label htmlFor="org-search" className="sr-only">
+              Search collections
+            </label>
+            <input
+              ref={inputRef}
+              id="org-search"
+              type="search"
+              value={q}
+              autoComplete="off"
+              role="combobox"
+              aria-expanded={open}
+              aria-controls="org-search-tags"
+              aria-autocomplete="list"
+              aria-activedescendant={open ? `org-search-tag-${active}` : undefined}
+              onChange={(e) => {
+                setQ(e.target.value)
+                setActive(0)
+              }}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              onKeyDown={(e) => {
+                if (!open) return
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault()
+                  setActive((i) => (i + 1) % suggestions.length)
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  setActive((i) => (i - 1 + suggestions.length) % suggestions.length)
+                } else if (e.key === 'Enter' || e.key === 'Tab') {
+                  e.preventDefault()
+                  pick(suggestions[active]![0])
+                } else if (e.key === 'Escape') {
+                  setFocused(false)
+                }
+              }}
+              placeholder={example ? `Search, or tag:${example}` : 'Search collections'}
+              className={`${inputClasses} w-full`}
+            />
+            {open && (
+              <ul
+                id="org-search-tags"
+                role="listbox"
+                aria-label="Tags"
+                className="bg-parchment border-rule rounded-control absolute top-full right-0 left-0 z-20 mt-1 overflow-hidden border shadow-sm"
+              >
+                {suggestions.map(([t, count], i) => (
+                  <li
+                    key={t}
+                    id={`org-search-tag-${i}`}
+                    role="option"
+                    aria-selected={i === active}
+                    // Before the input's blur, so the click lands.
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      pick(t)
+                    }}
+                    onMouseEnter={() => setActive(i)}
+                    className={`flex cursor-pointer items-baseline justify-between gap-3 px-3 py-1.5 text-sm ${
+                      i === active ? 'bg-parchment-dark' : ''
+                    }`}
+                  >
+                    <span>
+                      {tagLabel(t)}{' '}
+                      <span className="text-ink-muted font-mono text-xs">tag:{t}</span>
+                    </span>
+                    <span className="text-ink-muted text-xs tabular-nums">{count}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <div className="w-40 shrink-0">
             <label htmlFor="org-sort" className="sr-only">
               Sort
@@ -554,43 +665,13 @@ export function CollectionsBrowser({
           </div>
         </div>
       )}
-      {controls && tagRow.length > 0 && (
-        <div
-          role="group"
-          aria-label="Tags"
-          className="mt-3 flex [scrollbar-width:none] gap-1.5 overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] pr-8 [&::-webkit-scrollbar]:hidden"
-        >
-          <button
-            type="button"
-            className={chip(tag === null)}
-            aria-pressed={tag === null}
-            onClick={() => setTag(null)}
-          >
-            All
-          </button>
-          {tagRow.map(([t, count]) => (
-            <button
-              key={t}
-              type="button"
-              className={chip(tag === t)}
-              aria-pressed={tag === t}
-              onClick={() => pickTag(t)}
-            >
-              {tagLabel(t)} <span className="opacity-60">{count}</span>
-            </button>
-          ))}
-        </div>
-      )}
       {filtered && (
         <p className={`text-ink-muted text-xs ${controls ? 'mt-3' : ''}`}>
           Showing {shown.length} of {collections.length}
-          {tag ? ` tagged ${tagLabel(tag)}` : ''}.{' '}
+          {tagNames.length ? ` tagged ${tagNames.join(' and ')}` : ''}.{' '}
           <button
             type="button"
-            onClick={() => {
-              setTag(null)
-              setQ('')
-            }}
+            onClick={() => setQ('')}
             className="text-link cursor-pointer hover:underline"
           >
             Show all
@@ -599,11 +680,11 @@ export function CollectionsBrowser({
       )}
       <div className={`flex flex-col gap-3 ${controls || filtered ? 'mt-4' : ''}`}>
         {shown.map((c) => (
-          <CollectionCard key={c.id} owner={owner} c={c} tag={tag} onTag={pickTag} />
+          <CollectionCard key={c.id} owner={owner} c={c} tags={parsed.tags} onTag={onTag} />
         ))}
         {shown.length === 0 && (
           <p className="text-ink-muted py-4 text-sm">
-            No collections match. Clear the search or pick another tag.
+            No collections match. Change the search, or remove a tag.
           </p>
         )}
       </div>
