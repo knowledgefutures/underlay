@@ -208,6 +208,52 @@ export default function CollectionOverviewBody({
           )}
         </div>
 
+        {/* Use this data: declaring a use first, then the ways to read it. */}
+        <div className="mb-6">
+          <h3 className="text-ink-muted mb-2 text-xs font-semibold tracking-wide uppercase">
+            Use this data
+          </h3>
+          <div className="space-y-2 text-xs">
+            <div className="pb-1">
+              <ButtonLink
+                to={declare.to}
+                reloadDocument={declare.reload}
+                size="sm"
+                className="w-full"
+              >
+                Use this collection
+              </ButtonLink>
+              <p className="text-ink-muted mt-1.5">
+                Declare what you build with it to be listed under Used by, and get webhooks when it
+                changes.
+              </p>
+            </div>
+            <div>
+              <p className="mb-0.5 font-medium">AT Protocol</p>
+              <code className="text-ink-muted bg-parchment-dark rounded-control block px-2 py-1 text-[11px] break-words">
+                <Breakable
+                  text={`at://did:web:underlay.org:${owner}/org.underlay.collection.${collection}`}
+                />
+              </code>
+            </div>
+            <div>
+              <p className="mb-0.5 font-medium">API</p>
+              <code className="text-ink-muted bg-parchment-dark rounded-control block px-2 py-1 text-[11px] break-words">
+                <Breakable text={`GET /api/collections/${owner}/${collection}/versions`} />
+              </code>
+            </div>
+            {version && (
+              <TokenLink
+                to={`/api/collections/${owner}/${collection}/export`}
+                className="text-link inline-block hover:underline"
+                reloadDocument
+              >
+                Download .tar.gz
+              </TokenLink>
+            )}
+          </div>
+        </div>
+
         {/* Stats */}
         {version && (
           <div className="mb-6">
@@ -361,52 +407,6 @@ export default function CollectionOverviewBody({
             </dl>
           </div>
         )}
-
-        {/* Use this data: declaring a use first, then the ways to read it. */}
-        <div className="mb-6">
-          <h3 className="text-ink-muted mb-2 text-xs font-semibold tracking-wide uppercase">
-            Use this data
-          </h3>
-          <div className="space-y-2 text-xs">
-            <div className="pb-1">
-              <ButtonLink
-                to={declare.to}
-                reloadDocument={declare.reload}
-                size="sm"
-                className="w-full"
-              >
-                Use this collection
-              </ButtonLink>
-              <p className="text-ink-muted mt-1.5">
-                Declare what you build with it to be listed under Used by, and get webhooks when it
-                changes.
-              </p>
-            </div>
-            <div>
-              <p className="mb-0.5 font-medium">AT Protocol</p>
-              <code className="text-ink-muted bg-parchment-dark rounded-control block px-2 py-1 text-[11px] break-words">
-                <Breakable
-                  text={`at://did:web:underlay.org:${owner}/org.underlay.collection.${collection}`}
-                />
-              </code>
-            </div>
-            <div>
-              <p className="mb-0.5 font-medium">API</p>
-              <code className="text-ink-muted bg-parchment-dark rounded-control block px-2 py-1 text-[11px] break-words">
-                <Breakable text={`GET /api/collections/${owner}/${collection}/versions`} />
-              </code>
-            </div>
-            {version && (
-              <TokenLink
-                to={`/api/collections/${owner}/${collection}/export`}
-                className="text-link inline-block hover:underline"
-                reloadDocument
-              >
-                Download .tar.gz
-              </TokenLink>
-            )}
-          </div>
-        </div>
 
         {/* Share (owner only, passed in) */}
         {share}
