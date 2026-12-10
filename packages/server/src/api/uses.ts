@@ -10,7 +10,8 @@
  *   POST   /api/uses/:id/image                     multipart/form-data, one image file
  *   DELETE /api/uses/:id/image                     back to the link's social image, if any
  *   GET    /api/collections/:owner/:slug/used-by   a collection's Used by
- *   GET    /api/accounts/:slug/used-by             an org's Used by, and its pins
+ *   GET    /api/accounts/:slug/used-by             an org's Used by, its pins and count
+ *                                                  (?only=pinned: just the pins' uses)
  *   GET    /api/accounts/:slug/uses                Our uses: those made for the org (members)
  *   PUT    /api/accounts/:slug/pinned-uses         {pinned: [use id]} (owners and admins)
  *   PUT    /api/accounts/:slug/hidden-uses/:id     hide a third party's use from the org's
@@ -30,17 +31,22 @@
  * A use's webhook (webhooks/uses.ts) is sent when one of its collections publishes a version
  * of a kind it asked for (the major, minor, and patch flags, all false by default). Its
  * secret comes back once, as `webhookSecret`, when the first URL is set or it's rotated.
+ * Only the use's manager sets where it sends or rotates its secret: its deliveries carry
+ * news of every collection the manager can read, which an org admin may not be able to.
+ * Admins may pause or remove it, and see its deliveries with unreadable collections unnamed.
  *
  * Declaring and managing take a session or an unscoped personal key (requireUser): a use
  * is made by a person. Each collection named must be one the caller can read, so a
  * declaration can't probe for private collections; listing one grants nothing.
  */
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
 
 import type { AppEnv } from '../app.js'
+import { chunks } from '../db/chunks.js'
 import * as schema from '../db/schema.js'
-import { deleteOrgAvatars, deleteOwnedAvatar } from '../lib/avatars.js'
+import { deleteOwnedAvatar } from '../lib/avatars.js'
+import type { Db } from '../ports.js'
 import { useImageFolder, useImageOwner } from '../uses/social-image.js'
 import {
   BUMPS,
@@ -48,14 +54,17 @@ import {
   canReadCollection,
   canSeeUse,
   collectionUsedBy,
+  forgetUses,
+  hideableFrom,
+  isManager,
   MAX_PINNED_USES,
   MAX_USE_COLLECTIONS,
   MAX_USE_DESCRIPTION,
   MAX_USE_LINK,
   MAX_USE_NAME,
+  MAX_USES_PER_PERSON,
   needsClaim,
   orgUsedBy,
-  hideableFrom,
   pinnedAmong,
   rolesOf,
   type Use,
@@ -133,37 +142,46 @@ async function resolveCollections(
     return jsonError(c, 422, 'collections must list at least one collection')
   if (raw.length > MAX_USE_COLLECTIONS)
     return jsonError(c, 422, `A use may list at most ${MAX_USE_COLLECTIONS} collections`)
-  const out = new Map<string, Flags>()
+  const wanted: { name: string; owner: string; slug: string; flags: Flags }[] = []
   for (const item of raw) {
     const entry = (typeof item === 'string' ? { collection: item } : item) as Body | null
     const name = entry?.collection
     if (typeof name !== 'string' || !/^[^/\s]+\/[^/\s]+$/.test(name))
       return jsonError(c, 422, 'Each collection is named "owner/slug"')
-    const [owner, slug] = name.split('/') as [string, string]
-    const [row] = await c.var.ports.db
-      .select({ c: schema.collections })
-      .from(schema.collections)
-      .innerJoin(schema.organization, eq(schema.organization.id, schema.collections.organizationId))
-      .where(
-        and(
-          eq(schema.organization.slug, owner),
-          eq(schema.collections.slug, slug),
-          isNull(schema.collections.deletedAt),
-        ),
-      )
-      .limit(1)
-    // Unknown and unreadable read the same, so private collections don't leak.
-    if (!row || !canReadCollection(v.roles, row.c))
-      return jsonError(c, 422, `No collection ${name} that you can read`)
     for (const b of BUMPS) {
       if (entry![b] !== undefined && typeof entry![b] !== 'boolean')
         return jsonError(c, 422, `${b} must be true or false`)
     }
-    out.set(row.c.id, {
+    const [owner, slug] = name.split('/') as [string, string]
+    const flags = {
       major: entry!.major === true,
       minor: entry!.minor === true,
       patch: entry!.patch === true,
-    })
+    }
+    wanted.push({ name, owner, slug, flags })
+  }
+  const found = new Map<string, typeof schema.collections.$inferSelect>()
+  for (const part of chunks(wanted)) {
+    const rows = await c.var.ports.db
+      .select({ c: schema.collections, owner: schema.organization.slug })
+      .from(schema.collections)
+      .innerJoin(schema.organization, eq(schema.organization.id, schema.collections.organizationId))
+      .where(
+        and(
+          inArray(schema.organization.slug, [...new Set(part.map((w) => w.owner))]),
+          inArray(schema.collections.slug, [...new Set(part.map((w) => w.slug))]),
+          isNull(schema.collections.deletedAt),
+        ),
+      )
+    for (const r of rows) found.set(`${r.owner}/${r.c.slug}`, r.c)
+  }
+  const out = new Map<string, Flags>()
+  for (const w of wanted) {
+    const col = found.get(w.name)
+    // Unknown and unreadable read the same, so private collections don't leak.
+    if (!col || !canReadCollection(v.roles, col))
+      return jsonError(c, 422, `No collection ${w.name} that you can read`)
+    out.set(col.id, w.flags)
   }
   return out
 }
@@ -182,14 +200,14 @@ async function resolveOrg(
   return org.id
 }
 
-/** Replace a use's collections with `want`. */
-async function setCollections(c: Context<AppEnv>, useId: string, want: Map<string, Flags>) {
-  const { db } = c.var.ports
-  await db.delete(schema.useCollections).where(eq(schema.useCollections.useId, useId))
+/** The statements that replace a use's collections with `want`, for one batch. */
+function collectionWrites(db: Db, useId: string, want: Map<string, Flags>) {
   // Six values a row; D1 binds at most 100 a statement.
   const rows = [...want].map(([collectionId, f]) => ({ useId, collectionId, ...f }))
-  for (let i = 0; i < rows.length; i += 12)
-    await db.insert(schema.useCollections).values(rows.slice(i, i + 12))
+  return [
+    db.delete(schema.useCollections).where(eq(schema.useCollections.useId, useId)),
+    ...chunks(rows, 12).map((part) => db.insert(schema.useCollections).values(part)),
+  ]
 }
 
 /**
@@ -277,16 +295,24 @@ export function useRoutes() {
     const userId = requireUser(c, true)
     if (userId instanceof Response) return userId
     const v = await viewer(c)
+    const { db } = c.var.ports
+    const [made] = await db
+      .select({ n: count() })
+      .from(schema.uses)
+      .where(eq(schema.uses.madeBy, userId))
+    if ((made?.n ?? 0) >= MAX_USES_PER_PERSON)
+      return jsonError(c, 422, `You can declare at most ${MAX_USES_PER_PERSON} uses`)
     const body = ((await c.req.json().catch(() => null)) ?? {}) as Body
     const name = text(body, 'name', MAX_USE_NAME)
     if (!name.ok) return jsonError(c, 422, name.error)
     if (!name.value) return jsonError(c, 422, 'name is required')
     const description = text(body, 'description', MAX_USE_DESCRIPTION)
     if (!description.ok) return jsonError(c, 422, description.error)
-    const link = text(body, 'link', MAX_USE_LINK)
-    if (!link.ok) return jsonError(c, 422, link.error)
-    if (link.value) {
-      const bad = linkProblem(link.value)
+    const linkField = text(body, 'link', MAX_USE_LINK)
+    if (!linkField.ok) return jsonError(c, 422, linkField.error)
+    const link = linkField.value ?? null
+    if (link) {
+      const bad = linkProblem(link)
       if (bad) return jsonError(c, 422, bad)
     }
     if (body.public !== undefined && typeof body.public !== 'boolean')
@@ -299,26 +325,28 @@ export function useRoutes() {
     if (hook instanceof Response) return hook
     const secret = hook.webhookUrl ? generateWebhookSecret() : null
 
-    const [u] = await c.var.ports.db
-      .insert(schema.uses)
-      .values({
+    const id = crypto.randomUUID()
+    // The use and its collections in one batch: never a use that lists nothing.
+    await db.batch([
+      db.insert(schema.uses).values({
+        id,
         madeBy: userId,
         managedBy: userId,
         organizationId: orgId,
         name: name.value,
         description: description.value ?? null,
-        link: link.value ?? null,
+        link,
         public: body.public !== false,
         declaredIn: 'form',
         webhookUrl: hook.webhookUrl ?? null,
         webhookSecret: secret,
         webhookEnabled: hook.webhookEnabled ?? true,
-      })
-      .returning()
-    await setCollections(c, u!.id, cols)
-    if (u!.link) await c.var.ports.jobs.enqueue({ type: 'uses.socialImage', useId: u!.id })
+      }),
+      ...collectionWrites(db, id, cols),
+    ])
+    if (link) await c.var.ports.jobs.enqueue({ type: 'uses.socialImage', useId: id })
     // The secret is shown this once; rotate it to see a new one.
-    return c.json(await viewOne(c, v, u!.id, secret ? { webhookSecret: secret } : {}), 201)
+    return c.json(await viewOne(c, v, id, secret ? { webhookSecret: secret } : {}), 201)
   })
 
   app.get('/api/uses/:id', async (c) => {
@@ -369,15 +397,24 @@ export function useRoutes() {
     if (body.org !== undefined) {
       const orgId = await resolveOrg(c, v, body.org)
       if (orgId instanceof Response) return orgId
-      // Only its maker may make it theirs alone again; an org's admins may not take it.
-      if (orgId === null && u.organizationId && userId !== u.madeBy)
-        return jsonError(c, 403, "Only the use's maker can take it out of the organization")
-      if (orgId !== u.organizationId) set.organizationId = orgId
+      if (orgId !== u.organizationId) {
+        // Who it's for is its manager's call: an org's admins may not move a member's use
+        // to another org, where its manager would lose it.
+        if (!isManager(v, u))
+          return jsonError(c, 403, "Only the use's manager can change who it's for")
+        // A use for nobody is its maker's own.
+        if (orgId === null && userId !== u.madeBy)
+          return jsonError(c, 403, "Only the use's maker can take it out of the organization")
+        set.organizationId = orgId
+      }
     }
     const hook = webhookFields(c, body)
     if (hook instanceof Response) return hook
     let newSecret: string | null = null
-    if (hook.webhookUrl !== undefined) {
+    // Where it sends is its manager's call alone (isManager); others may remove or pause it.
+    if (hook.webhookUrl && hook.webhookUrl !== u.webhookUrl && !isManager(v, u))
+      return jsonError(c, 403, "Only the use's manager can change where its webhook sends")
+    if (hook.webhookUrl !== undefined && hook.webhookUrl !== u.webhookUrl) {
       set.webhookUrl = hook.webhookUrl
       if (hook.webhookUrl && !u.webhookSecret)
         set.webhookSecret = newSecret = generateWebhookSecret()
@@ -405,12 +442,16 @@ export function useRoutes() {
       if (r.size > MAX_USE_COLLECTIONS)
         return jsonError(c, 422, `A use may list at most ${MAX_USE_COLLECTIONS} collections`)
     }
-    if (Object.keys(set).length)
-      await c.var.ports.db
-        .update(schema.uses)
-        .set({ ...set, updatedAt: new Date() })
-        .where(eq(schema.uses.id, u.id))
-    if (cols) await setCollections(c, u.id, cols)
+    // The use and its collections in one batch, so a failure changes neither.
+    const { db } = c.var.ports
+    if (Object.keys(set).length || cols)
+      await db.batch([
+        db
+          .update(schema.uses)
+          .set({ ...set, updatedAt: new Date() })
+          .where(eq(schema.uses.id, u.id)),
+        ...(cols ? collectionWrites(db, u.id, cols) : []),
+      ])
     if (set.link) await c.var.ports.jobs.enqueue({ type: 'uses.socialImage', useId: u.id })
     if (set.imageUrl === null && u.imageUrl && c.var.ports.publicAssets)
       await deleteOwnedAvatar(c.var.ports.publicAssets, useImageOwner(u.id), u.imageUrl)
@@ -422,6 +463,8 @@ export function useRoutes() {
     const m = await managedUse(c)
     if (m instanceof Response) return m
     if (!m.u.webhookUrl) return jsonError(c, 409, 'This use has no webhook')
+    if (!isManager(m.v, m.u))
+      return jsonError(c, 403, "Only the use's manager can see or change its secret")
     const secret = generateWebhookSecret()
     await c.var.ports.db
       .update(schema.uses)
@@ -462,7 +505,7 @@ export function useRoutes() {
       .select({
         d: schema.useDeliveries,
         owner: schema.organization.slug,
-        slug: schema.collections.slug,
+        col: schema.collections,
       })
       .from(schema.useDeliveries)
       .leftJoin(schema.collections, eq(schema.collections.id, schema.useDeliveries.collectionId))
@@ -471,20 +514,26 @@ export function useRoutes() {
       .orderBy(desc(schema.useDeliveries.createdAt))
       .limit(limit)
     return c.json({
-      deliveries: rows.map(({ d, owner, slug }) => ({
-        id: d.id,
-        event: d.event,
-        collection: owner && slug ? `${owner}/${slug}` : null,
-        semver: d.semver,
-        bumpType: d.bumpType,
-        status: d.status,
-        attempts: d.attempts,
-        responseCode: d.responseCode,
-        error: d.error,
-        durationMs: d.durationMs,
-        createdAt: d.createdAt,
-        deliveredAt: d.deliveredAt,
-      })),
+      deliveries: rows.map(({ d, owner, col }) => {
+        // A collection the caller can't read (an admin looking at a member's use) stays
+        // unnamed, as on the use's page.
+        const shown = !!col && !!owner && canReadCollection(m.v.roles, col)
+        return {
+          id: d.id,
+          event: d.event,
+          collection: shown ? `${owner}/${col.slug}` : null,
+          private: !!d.collectionId && !shown,
+          semver: shown ? d.semver : null,
+          bumpType: d.bumpType,
+          status: d.status,
+          attempts: d.attempts,
+          responseCode: d.responseCode,
+          error: d.error,
+          durationMs: d.durationMs,
+          createdAt: d.createdAt,
+          deliveredAt: d.deliveredAt,
+        }
+      }),
     })
   })
 
@@ -513,11 +562,9 @@ export function useRoutes() {
     const u = await loadUse(c, v)
     if (u instanceof Response) return u
     if (!canManageUse(v, u)) return jsonError(c, 403, 'You cannot delete this use')
+    // Its collections, hides and deliveries cascade; stars and images go after.
     await c.var.ports.db.delete(schema.uses).where(eq(schema.uses.id, u.id))
-    await c.var.ports.db
-      .delete(schema.stars)
-      .where(and(eq(schema.stars.kind, 'use'), eq(schema.stars.targetId, u.id)))
-    await deleteOrgAvatars(c.var.ports.publicAssets, useImageOwner(u.id))
+    await forgetUses(c.var.ports, [u.id])
     return c.json({ ok: true })
   })
 
@@ -572,10 +619,13 @@ export function useRoutes() {
     if (!org) return jsonError(c, 404, 'Organization not found')
     const v = await viewer(c)
     const list = await orgUsedBy(c.var.ports.db, v, org.id)
-    const views = await usedByViews(c.var.ports.db, v, list)
+    const pinned = pinnedAmong(org.pinnedUses, list)
+    // ?only=pinned: what the page's overview shows, the pins and a count, not the list.
+    const only = c.req.query('only') === 'pinned' ? { ...list, uses: pinned } : list
     return c.json({
-      uses: views,
-      pinned: pinnedAmong(org.pinnedUses, list).map((u) => u.id),
+      count: list.uses.length,
+      uses: await usedByViews(c.var.ports.db, v, only),
+      pinned: pinned.map((u) => u.id),
     })
   })
 
@@ -630,6 +680,8 @@ export function useRoutes() {
       if (u.organizationId === org.id)
         return jsonError(c, 422, "The organization's own uses can't be hidden: make it private")
       const { db } = c.var.ports
+      if (hide && !(await hideableFrom(db, v, u)).some((o) => o.slug === org.slug))
+        return jsonError(c, 422, "This use isn't built using the organization's collections")
       if (hide) {
         await db
           .insert(schema.useHides)

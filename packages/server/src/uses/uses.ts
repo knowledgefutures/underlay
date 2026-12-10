@@ -19,7 +19,9 @@ import type { Principal } from '../api/access.js'
 import { capRole, reachesOrg } from '../api/access.js'
 import { chunks } from '../db/chunks.js'
 import * as schema from '../db/schema.js'
-import type { Db } from '../ports.js'
+import { deleteOrgAvatars } from '../lib/avatars.js'
+import type { Db, Ports } from '../ports.js'
+import { useImageOwner } from './social-image.js'
 
 export type Use = typeof schema.uses.$inferSelect
 type Collection = typeof schema.collections.$inferSelect
@@ -33,6 +35,8 @@ export const MAX_USE_LINK = 500
 export const MAX_USE_COLLECTIONS = 50
 /** Uses an org may pin under Used by on its page. */
 export const MAX_PINNED_USES = 8
+/** Uses one person may make: well past real use, and a ceiling on Used by spam. */
+export const MAX_USES_PER_PERSON = 200
 
 export const BUMPS = ['major', 'minor', 'patch'] as const
 export type Bump = (typeof BUMPS)[number]
@@ -112,6 +116,13 @@ export function canManageUse(v: Viewer, u: Use): boolean {
   return v.userId !== null && v.userId === u.managedBy
 }
 
+/**
+ * Whether the viewer is the use's manager, the person whose access it follows. Only they set
+ * where its webhook sends and see its secret: the deliveries carry news of every collection
+ * the manager can read, which an org admin editing the use may not be able to.
+ */
+export const isManager = (v: Viewer, u: Use) => v.userId !== null && v.userId === u.managedBy
+
 /** Whether a use made for an org has lost its manager (they left), so an admin should claim it. */
 export const needsClaim = (u: Use, managerRoles: Map<string, string> | undefined) =>
   !!u.organizationId && !managerRoles?.has(u.organizationId)
@@ -152,6 +163,8 @@ export interface UseView {
   updatedAt: Date
   /** The viewer may edit, delete and take it over. */
   canManage: boolean
+  /** The viewer is its manager: they alone set its webhook URL and secret. */
+  isManager?: boolean
   /** Its maker left the org it's for: an admin should take it over (managers only). */
   needsClaim?: boolean
   /** Who manages it now, when that isn't its maker (managers only). */
@@ -276,6 +289,7 @@ export async function useViews(db: Db, viewer: Viewer, rows: Use[]): Promise<Use
       canManage: manage,
       ...(manage
         ? {
+            isManager: isManager(viewer, u),
             needsClaim: needsClaim(u, managerRoles.get(u.managedBy)),
             managedBy:
               u.managedBy === u.madeBy
@@ -323,16 +337,19 @@ async function usedByAmong(
   const live = collections.filter((c) => !c.deletedAt)
   if (live.length === 0) return { uses: [], hidden: new Set() }
   const byId = new Map(live.map((c) => [c.id, c]))
-  const pairs: { u: Use; collectionId: string }[] = []
-  for (const part of chunks(live.map((c) => c.id))) {
-    pairs.push(
-      ...(await db
-        .select({ u: schema.uses, collectionId: schema.useCollections.collectionId })
-        .from(schema.useCollections)
-        .innerJoin(schema.uses, eq(schema.uses.id, schema.useCollections.useId))
-        .where(inArray(schema.useCollections.collectionId, part))),
-    )
-  }
+  const [parts, hides] = await Promise.all([
+    Promise.all(
+      chunks(live.map((c) => c.id)).map((part) =>
+        db
+          .select({ u: schema.uses, collectionId: schema.useCollections.collectionId })
+          .from(schema.useCollections)
+          .innerJoin(schema.uses, eq(schema.uses.id, schema.useCollections.useId))
+          .where(inArray(schema.useCollections.collectionId, part)),
+      ),
+    ),
+    hiddenIn(db, orgId),
+  ])
+  const pairs = parts.flat()
   const visible = pairs.filter((p) => canSeeUse(viewer, p.u))
   if (visible.length === 0) return { uses: [], hidden: new Set() }
   const managers = await rolesOf(
@@ -344,7 +361,6 @@ async function usedByAmong(
     const c = byId.get(p.collectionId)!
     if (canReadCollection(managers.get(p.u.managedBy) ?? new Map(), c)) out.set(p.u.id, p.u)
   }
-  const hides = await hiddenIn(db, orgId)
   const isHidden = (u: Use) => hides.has(u.id) && u.organizationId !== orgId
   const member = viewer.roles.has(orgId)
   const uses = [...out.values()]
@@ -438,4 +454,17 @@ export async function usesOfPerson(db: Db, userId: string): Promise<Use[]> {
 export async function usesOfOrg(db: Db, orgId: string): Promise<Use[]> {
   const rows = await db.select().from(schema.uses).where(eq(schema.uses.organizationId, orgId))
   return rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+}
+
+/**
+ * What deleted uses leave outside their rows: others' stars on them (stars have no key to
+ * the target) and their images in the public bucket. Call after the rows are gone.
+ */
+export async function forgetUses(ports: Ports, useIds: string[]): Promise<void> {
+  if (useIds.length === 0) return
+  for (const part of chunks(useIds))
+    await ports.db
+      .delete(schema.stars)
+      .where(and(eq(schema.stars.kind, 'use'), inArray(schema.stars.targetId, part)))
+  for (const id of useIds) await deleteOrgAvatars(ports.publicAssets, useImageOwner(id))
 }

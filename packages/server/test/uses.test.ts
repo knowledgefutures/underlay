@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 
 import * as schema from '../src/db/schema.js'
 import { socialImageOf } from '../src/uses/social-image.js'
+import { MAX_USES_PER_PERSON } from '../src/uses/uses.js'
 import { cleanup, harness, outboundCalls, respondOutbound } from './harness.js'
 
 afterAll(cleanup)
@@ -163,6 +164,12 @@ describe('uses', () => {
     // Owners and admins only, and never the org's own uses.
     expect((await hide('u3', theirs.id)).status).toBe(403)
     expect((await hide('u1', own.id)).status).toBe(422)
+    // Nor a use that isn't built using its collections.
+    const unrelated = await json(
+      await declare('u2', { name: 'Else', collections: ['other/theirs'] }),
+    )
+    expect((await hide('u1', unrelated.id)).status).toBe(422)
+    await h.request(`/api/uses/${unrelated.id}`, { method: 'DELETE', user: 'u2' })
     // The use page offers it to the org's admins.
     expect(
       (await json(await h.request(`/api/uses/${theirs.id}`, { user: 'u1' }))).hideableFrom,
@@ -329,6 +336,40 @@ describe('uses', () => {
     expect(after.collections.map((c: any) => c.slug)).toEqual(['priv', 'theirs'])
   })
 
+  it("doesn't let an org admin move a member's use to another org", async () => {
+    const { h, db, declare } = await world()
+    // u2 owns other and is an admin of org; u1 owns org and is an admin of other.
+    await db.insert(schema.member).values([
+      { organizationId: 'org1', userId: 'u2', role: 'admin' },
+      { organizationId: 'org2', userId: 'u1', role: 'admin' },
+    ])
+    const use = await json(
+      await declare('u2', { name: 'Tool', org: 'org', collections: ['org/pub'] }),
+    )
+    const move = (user: string, org: string | null) =>
+      h.request(`/api/uses/${use.id}`, { method: 'PATCH', user, json: { org } })
+    expect((await move('u1', 'other')).status).toBe(403)
+    expect((await move('u1', null)).status).toBe(403)
+    expect((await move('u2', 'other')).status).toBe(200)
+    expect((await move('u2', null)).status).toBe(200)
+  })
+
+  it('caps how many uses one person declares', async () => {
+    const { h, db, declare } = await world()
+    for (let i = 0; i < MAX_USES_PER_PERSON; i += 5)
+      await db.insert(schema.uses).values(
+        [0, 1, 2, 3, 4].map((j) => ({
+          id: `cap-${i + j}`,
+          madeBy: 'u4',
+          managedBy: 'u4',
+          name: `Use ${i + j}`,
+        })),
+      )
+    expect((await declare('u4', { name: 'One more', collections: ['org/pub'] })).status).toBe(422)
+    expect((await declare('u2', { name: 'Fine', collections: ['org/pub'] })).status).toBe(201)
+    expect((await h.request('/api/uses', { user: 'u4' })).status).toBe(200)
+  })
+
   it("pins uses on the org's page, in order", async () => {
     const { h, declare } = await world()
     const a = await json(await declare('u4', { name: 'A', collections: ['org/pub'] }))
@@ -341,6 +382,10 @@ describe('uses', () => {
     expect((await pin('u1', [a.id, a.id])).status).toBe(422)
     expect((await pin('u1', [b.id, a.id])).status).toBe(200)
     expect((await json(await h.request('/api/accounts/org/used-by'))).pinned).toEqual([b.id, a.id])
+    // The overview asks for the pins alone, with the count.
+    const overview = await json(await h.request('/api/accounts/org/used-by?only=pinned'))
+    expect(overview.count).toBe(2)
+    expect(overview.uses.map((u: any) => u.name)).toEqual(['B', 'A'])
     // A deleted one drops out.
     await h.request(`/api/uses/${a.id}`, { method: 'DELETE', user: 'u4' })
     expect((await json(await h.request('/api/accounts/org/used-by'))).pinned).toEqual([b.id])

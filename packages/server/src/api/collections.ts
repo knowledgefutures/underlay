@@ -347,6 +347,14 @@ export function collectionRoutes() {
         }
       }
     }
+    // Per caller: how many uses its Used by tab lists, and whether they starred it (their
+    // own list; no counts). Run together, since every collection page asks.
+    const [usedBy, starred] = await Promise.all([
+      viewerOf(db, c.var.principal).then((v) => collectionUsedByCount(db, v, col)),
+      c.var.principal?.scope === 'session'
+        ? isStarred(db, c.var.principal.userId, 'collection', col.id)
+        : false,
+    ])
     // The standard members (spec 11.3.3) mirror collection.json; `public`,
     // `ownerSlug`, `ownerName` and `latestVersion` are v1's, which the UI reads.
     return c.json({
@@ -370,13 +378,8 @@ export function collectionRoutes() {
       ownerSlug: access.owner.slug,
       ownerName: access.owner.name,
       latestVersion,
-      // How many uses its Used by tab lists for this caller.
-      usedBy: await collectionUsedByCount(db, await viewerOf(db, c.var.principal), col),
-      // Whether the signed-in caller starred it (their own list; no counts).
-      starred:
-        c.var.principal?.scope === 'session'
-          ? await isStarred(db, c.var.principal.userId, 'collection', col.id)
-          : false,
+      usedBy,
+      starred,
     })
   })
 

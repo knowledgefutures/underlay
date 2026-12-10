@@ -62,4 +62,27 @@ describe('stars', () => {
     mine = await json(await h.request('/api/stars', { user: 'u4' }))
     expect(mine.uses).toEqual([])
   })
+
+  it('drops stars on what is deleted', async () => {
+    const h = await harness()
+    const { db } = h.ports
+    await h.member('u1')
+    await h.collection('pub')
+    const use = await json(
+      await h.request('/api/uses', {
+        method: 'POST',
+        user: 'u1',
+        json: { name: 'Atlas', collections: ['org/pub'] },
+      }),
+    )
+    await h.request('/api/collections/org/pub/star', { method: 'PUT', user: 'u1' })
+    await h.request(`/api/uses/${use.id}/star`, { method: 'PUT', user: 'u1' })
+    expect(await db.select().from(schema.stars)).toHaveLength(2)
+    await h.request(`/api/uses/${use.id}`, { method: 'DELETE', user: 'u1' })
+    expect((await db.select().from(schema.stars)).map((s) => s.kind)).toEqual(['collection'])
+    expect(
+      (await h.request('/api/collections/org/pub', { method: 'DELETE', user: 'u1' })).status,
+    ).toBe(200)
+    expect(await db.select().from(schema.stars)).toEqual([])
+  })
 })

@@ -237,6 +237,10 @@ export function manageRoutes() {
           },
         }),
       db.delete(schema.collections).where(eq(schema.collections.id, col.id)),
+      // Stars have no key to what they star: uses' links to it cascade, its stars don't.
+      db
+        .delete(schema.stars)
+        .where(and(eq(schema.stars.kind, 'collection'), eq(schema.stars.targetId, col.id))),
       ...(arkGrave ? [db.insert(schema.arkTombstones).values(arkGrave).onConflictDoNothing()] : []),
     ])
     return c.json({ ok: true })

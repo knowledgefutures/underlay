@@ -161,6 +161,18 @@ export async function deliverToUse(ports: Ports, deliveryId: string): Promise<vo
   const { webhookUrl: url, webhookSecret: secret } = row.u
   if (!url || !secret) return record(false, null, 'Webhook removed', 0, true)
   if (!row.u.webhookEnabled) return record(false, null, 'Webhook disabled', 0, true)
+  // Checked again when sent, not only when queued: retries, and a Retry pressed later,
+  // stop once the manager can no longer read the collection.
+  if (row.d.collectionId) {
+    const [col] = await db
+      .select()
+      .from(schema.collections)
+      .where(eq(schema.collections.id, row.d.collectionId))
+      .limit(1)
+    const roles = (await rolesOf(db, [row.u.managedBy])).get(row.u.managedBy)
+    if (!col || !canReadCollection(roles ?? new Map(), col))
+      return record(false, null, "The use's manager can no longer read this collection", 0, true)
+  }
   const body = JSON.stringify({
     ...row.d.payload,
     delivery: { id: row.d.id, timestamp: new Date().toISOString() },

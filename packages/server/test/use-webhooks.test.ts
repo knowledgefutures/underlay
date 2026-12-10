@@ -223,4 +223,71 @@ describe('webhooks on uses', () => {
     })
     expect(res.status).toBe(422)
   })
+
+  it("keeps a private collection's news from an org admin who can't read it", async () => {
+    const { h, db, push, sent } = await world()
+    // u1 (owner of org, admin of other) makes a use for other listing org's private `b`;
+    // u4 is an admin of other only.
+    await db.insert(schema.organization).values({ id: 'org2', name: 'Other', slug: 'other' })
+    await db.insert(schema.member).values([
+      { organizationId: 'org2', userId: 'u1', role: 'admin' },
+      { organizationId: 'org2', userId: 'u4', role: 'admin' },
+    ])
+    const use = await json(
+      await h.request('/api/uses', {
+        method: 'POST',
+        user: 'u1',
+        json: {
+          name: 'Bridge',
+          org: 'other',
+          collections: [{ collection: 'org/b', major: true, minor: true, patch: true }],
+          webhookUrl: 'https://hooks.example.org/bridge',
+        },
+      }),
+    )
+    await push('b', { schemas: { Author } })
+    await h.drain()
+
+    // The admin sees the delivery, unnamed.
+    const asAdmin = await json(await h.request(`/api/uses/${use.id}`, { user: 'u4' }))
+    expect(asAdmin).toMatchObject({ canManage: true, isManager: false })
+    const [d] = (await json(await h.request(`/api/uses/${use.id}/deliveries`, { user: 'u4' })))
+      .deliveries
+    expect(d).toMatchObject({ collection: null, private: true, semver: null })
+    const mine = (await json(await h.request(`/api/uses/${use.id}/deliveries`, { user: 'u1' })))
+      .deliveries[0]
+    expect(mine).toMatchObject({ collection: 'org/b', private: false, semver: 'v1.0.0' })
+
+    // They can't send it elsewhere or learn its secret.
+    let res = await h.request(`/api/uses/${use.id}`, {
+      method: 'PATCH',
+      user: 'u4',
+      json: { webhookUrl: 'https://evil.example.net/x' },
+    })
+    expect(res.status).toBe(403)
+    res = await h.request(`/api/uses/${use.id}/webhook/secret`, { method: 'POST', user: 'u4' })
+    expect(res.status).toBe(403)
+    // Sending the URL it already has (the form sends every field) is no change.
+    res = await h.request(`/api/uses/${use.id}`, {
+      method: 'PATCH',
+      user: 'u4',
+      json: { name: 'Bridge two', webhookUrl: 'https://hooks.example.org/bridge' },
+    })
+    expect(res.status).toBe(200)
+
+    // When the manager loses access, a retry isn't sent.
+    await db.delete(schema.member).where(eq(schema.member.organizationId, 'org1'))
+    outboundCalls.length = 0
+    await h.request(`/api/uses/${use.id}/deliveries/${d.id}/retry`, { method: 'POST', user: 'u4' })
+    await h.drain()
+    expect(sent()).toEqual([])
+
+    // They may still pause or remove it.
+    res = await h.request(`/api/uses/${use.id}`, {
+      method: 'PATCH',
+      user: 'u4',
+      json: { webhookUrl: null },
+    })
+    expect(res.status).toBe(200)
+  })
 })
