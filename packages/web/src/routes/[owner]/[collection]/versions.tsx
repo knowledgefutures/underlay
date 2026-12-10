@@ -19,7 +19,7 @@ export default function CollectionVersionsPage() {
         <CollectionNav
           owner={owner!}
           collection={collection!}
-          isPublic={data.public}
+          info={data}
           isOwner={!!isOwner}
           active="versions"
           version={versions[0]?.semver}

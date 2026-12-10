@@ -161,6 +161,8 @@ export const organization = sqliteTable('organization', {
   provenanceNote: text('provenance_note'),
   /** Collection ids shown as large cards on the org's page, in order. */
   pinned: json<string[]>('pinned'),
+  /** Use ids shown under Used by in the page's sidebar, in order (org settings, Page). */
+  pinnedUses: json<string[]>('pinned_uses'),
   /** The org's own NAAN: its ARKs are minted under it, and its owners turn them on. */
   arkNaan: text('ark_naan'),
   /** Set by a KF steward: the org's ARKs use KF's NAAN (`ARK_NAAN`). Without it or
@@ -1142,6 +1144,148 @@ export const webhookDeliveries = sqliteTable(
   (t) => [
     index('webhook_deliveries_webhook_idx').on(t.webhookId, t.createdAt),
     index('webhook_deliveries_pending_idx').on(t.status, t.nextAttemptAt),
+  ],
+)
+
+// --- Uses ------------------------------------------------------------------------------
+
+/**
+ * A use: something built using Underlay collections (a site, a tool, a book, a script),
+ * declared by a person and listed under the collections' Used by (used-by.md). Owned by an
+ * org, or else by the person who made it, and acting with that owner's access (uses/uses.ts).
+ * No namespace, no storage.
+ */
+export const uses = sqliteTable(
+  'uses',
+  {
+    id: id(),
+    /** Who declared it; without an org, its owner. Changes only when they hand it on. */
+    madeBy: text('made_by').notNull(),
+    /** The org that owns it, if any: its admins manage it and its members see it. */
+    organizationId: text('organization_id').references(() => organization.id, {
+      onDelete: 'cascade',
+    }),
+    name: text('name').notNull(),
+    description: text('description'),
+    link: text('link'),
+    /** The image shown: an upload, or the link's social image copied into the bucket. */
+    imageUrl: text('image_url'),
+    imageSource: text('image_source', { enum: ['upload', 'link'] }),
+    /** When the link's social image was last looked for, found or not. */
+    socialImageCheckedAt: ts('social_image_checked_at'),
+    public: bool('public').notNull().default(true),
+    /** Where it was declared: the form, a CLI script's header, or a site's meta tags. */
+    declaredIn: text('declared_in', { enum: ['form', 'cli', 'meta'] })
+      .notNull()
+      .default('form'),
+    /**
+     * One webhook for all its collections: sent when one publishes a version of a kind its
+     * use_collections row asked for, while its owner can read it (webhooks/uses.ts).
+     */
+    webhookUrl: text('webhook_url'),
+    webhookSecret: text('webhook_secret'),
+    webhookEnabled: bool('webhook_enabled').notNull().default(true),
+    lastDeliveryAt: ts('last_delivery_at'),
+    createdAt: createdAt(),
+    updatedAt: ts('updated_at')
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => [index('uses_made_by_idx').on(t.madeBy), index('uses_org_idx').on(t.organizationId)],
+)
+
+/** The collections a use uses, and which kinds of their versions it wants webhooks for. */
+export const useCollections = sqliteTable(
+  'use_collections',
+  {
+    useId: text('use_id')
+      .notNull()
+      .references(() => uses.id, { onDelete: 'cascade' }),
+    collectionId: text('collection_id')
+      .notNull()
+      .references(() => collections.id, { onDelete: 'cascade' }),
+    major: bool('major').notNull().default(false),
+    minor: bool('minor').notNull().default(false),
+    patch: bool('patch').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.useId, t.collectionId] }),
+    index('use_collections_collection_idx').on(t.collectionId),
+  ],
+)
+
+/**
+ * Third parties' uses an org hid from its page and its collections' Used by tabs (its
+ * members still see them, marked). Display only: webhooks and the use's own page are
+ * unchanged. One row per org per use.
+ */
+export const useHides = sqliteTable(
+  'use_hides',
+  {
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    useId: text('use_id')
+      .notNull()
+      .references(() => uses.id, { onDelete: 'cascade' }),
+    hiddenBy: text('hidden_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.useId] }),
+    index('use_hides_use_idx').on(t.useId),
+  ],
+)
+
+/**
+ * What a person starred, a collection or a use: a private list of their own (Starred), with
+ * no public counts. A star on something they can no longer see is kept but not shown.
+ */
+export const stars = sqliteTable(
+  'stars',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['collection', 'use'] }).notNull(),
+    targetId: text('target_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.kind, t.targetId] })],
+)
+
+/**
+ * A use's webhook deliveries: webhook_deliveries' shape and retry rules, keyed by the use
+ * instead of a per-collection webhook, which that table's columns require.
+ */
+export const useDeliveries = sqliteTable(
+  'use_deliveries',
+  {
+    id: id(),
+    useId: text('use_id')
+      .notNull()
+      .references(() => uses.id, { onDelete: 'cascade' }),
+    collectionId: text('collection_id'),
+    versionId: text('version_id'),
+    semver: text('semver'),
+    bumpType: text('bump_type', { enum: ['major', 'minor', 'patch'] }),
+    event: text('event').notNull().default('version.created'),
+    payload: json<Record<string, unknown>>('payload').notNull(),
+    status: text('status', { enum: ['pending', 'success', 'failed'] })
+      .notNull()
+      .default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    responseCode: integer('response_code'),
+    error: text('error'),
+    durationMs: integer('duration_ms'),
+    nextAttemptAt: ts('next_attempt_at'),
+    createdAt: createdAt(),
+    deliveredAt: ts('delivered_at'),
+  },
+  (t) => [
+    index('use_deliveries_use_idx').on(t.useId, t.createdAt),
+    index('use_deliveries_version_idx').on(t.versionId),
   ],
 )
 

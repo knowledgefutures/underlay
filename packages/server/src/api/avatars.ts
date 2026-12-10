@@ -67,7 +67,46 @@ async function ownedOrg(c: Context<AppEnv>, noun: string): Promise<Org | Respons
   return org
 }
 
-function assetsOr503(c: Context<AppEnv>): PublicAssets | Response {
+/**
+ * Read one image file from a multipart body and store it in the public bucket under
+ * `prefix` + its SHA-256 + its extension. The URL, or the error response.
+ */
+export async function storeUploadedImage(
+  c: Context<AppEnv>,
+  assets: PublicAssets,
+  prefix: string,
+  maxBytes: number,
+): Promise<string | Response> {
+  const tooLarge = `Image must be ${maxBytes / 1024 / 1024} MiB or smaller`
+  const contentType = c.req.header('content-type') ?? ''
+  if (!contentType.startsWith('multipart/form-data'))
+    return jsonError(c, 400, 'Send the image as multipart/form-data')
+  let form: FormData
+  try {
+    const body = await readBytes(c, maxBytes + MULTIPART_OVERHEAD)
+    form = await new Response(body, { headers: { 'content-type': contentType } }).formData()
+  } catch (err) {
+    if (err instanceof BodyTooLarge) return jsonError(c, 413, tooLarge)
+    return jsonError(c, 400, 'Malformed multipart body')
+  }
+  const file = [...form.values()].find((v): v is File => typeof v !== 'string')
+  if (!file) return jsonError(c, 400, 'No file uploaded')
+  if (file.size > maxBytes) return jsonError(c, 413, tooLarge)
+
+  // The declared type is the browser's guess from the file name; the bytes decide.
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const raster = sniffRaster(bytes)
+  if (!ALLOWED_TYPES.includes(file.type) || !raster)
+    return jsonError(c, 422, 'Only JPEG, PNG, GIF, and WebP images are allowed')
+
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  const hash = [...digest].map((v) => v.toString(16).padStart(2, '0')).join('')
+  const key = `${prefix}${hash}.${raster.ext}`
+  await assets.store.put(key, bytes, { contentType: raster.type, cacheControl: CACHE_CONTROL })
+  return `${assets.baseUrl}/${key}`
+}
+
+export function assetsOr503(c: Context<AppEnv>): PublicAssets | Response {
   return (
     c.var.ports.publicAssets ??
     jsonError(c, 503, 'Avatar uploads are not configured on this deployment')
@@ -78,41 +117,19 @@ export function avatarRoutes() {
   const app = new Hono<AppEnv>()
 
   for (const kind of KINDS) {
-    const tooLarge = `Image must be ${kind.maxBytes / 1024 / 1024} MiB or smaller`
-
     app.post(`/api/accounts/:owner/${kind.path}`, async (c) => {
       const org = await ownedOrg(c, kind.noun)
       if (org instanceof Response) return org
       const assets = assetsOr503(c)
       if (assets instanceof Response) return assets
 
-      const contentType = c.req.header('content-type') ?? ''
-      if (!contentType.startsWith('multipart/form-data'))
-        return jsonError(c, 400, 'Send the image as multipart/form-data')
-      let form: FormData
-      try {
-        const body = await readBytes(c, kind.maxBytes + MULTIPART_OVERHEAD)
-        form = await new Response(body, { headers: { 'content-type': contentType } }).formData()
-      } catch (err) {
-        if (err instanceof BodyTooLarge) return jsonError(c, 413, tooLarge)
-        return jsonError(c, 400, 'Malformed multipart body')
-      }
-      const file = [...form.values()].find((v): v is File => typeof v !== 'string')
-      if (!file) return jsonError(c, 400, 'No file uploaded')
-      if (file.size > kind.maxBytes) return jsonError(c, 413, tooLarge)
-
-      // The declared type is the browser's guess from the file name; the bytes decide.
-      const bytes = new Uint8Array(await file.arrayBuffer())
-      const raster = sniffRaster(bytes)
-      if (!ALLOWED_TYPES.includes(file.type) || !raster)
-        return jsonError(c, 422, 'Only JPEG, PNG, GIF, and WebP images are allowed')
-
-      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-      const hash = [...digest].map((v) => v.toString(16).padStart(2, '0')).join('')
-      const key = `${avatarFolder(org.id)}${kind.prefix}${hash}.${raster.ext}`
-      await assets.store.put(key, bytes, { contentType: raster.type, cacheControl: CACHE_CONTROL })
-
-      const url = `${assets.baseUrl}/${key}`
+      const url = await storeUploadedImage(
+        c,
+        assets,
+        `${avatarFolder(org.id)}${kind.prefix}`,
+        kind.maxBytes,
+      )
+      if (url instanceof Response) return url
       await c.var.ports.db
         .update(schema.organization)
         .set({ [kind.column]: url })

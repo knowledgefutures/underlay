@@ -22,7 +22,7 @@ export default function CollectionSchemasPage() {
         <CollectionNav
           owner={owner!}
           collection={collection!}
-          isPublic={data.public}
+          info={data}
           isOwner={!!isOwner}
           active="schemas"
           version={schemasData?.semver ?? data.latestVersion?.semver}

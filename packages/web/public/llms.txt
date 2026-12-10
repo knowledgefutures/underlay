@@ -39,6 +39,9 @@ What a key may do:
   refused on account and organization endpoints and on fork. On its collections it acts as a
   member whatever its scope: it may push, but visibility, deletion, transfer, webhooks, and
   mirrors are 403.
+- Declaring a use (see "Declaring Uses") takes a session or a personal key made at
+  /settings/keys: a write key declares uses for you alone; declaring one for an organization takes
+  an admin key (or session) of its owner or admin. Org keys and confined keys get 403.
 
 Agent links: a collection's Share panel can create https://www.underlay.org/agent/ul_<key>, a
 write key confined to that collection that expires after 1 hour. GET /agent/:key is an HTML page
@@ -91,6 +94,8 @@ per data center and is approximate.
   version (ver) by its hash. See "Links between records".
 - Schema labels: schemas can be labeled with URIs or names (e.g. "schema.org/Person") for
   cross-collection discovery.
+- Use: something built using collections (a site, a tool, a book, a script), declared by a person
+  and listed under each collection's Used by. Not part of the protocol. See "Declaring Uses".
 
 ---
 
@@ -113,6 +118,9 @@ https://www.underlay.org/:owner/:slug/v/1.2.0/records/:type/:id   → one record
 https://www.underlay.org/:owner/:slug/v/1.2.0/schemas             → schemas at v1.2.0
 https://www.underlay.org/:owner/:slug/v/1.2.0/assets              → assets at v1.2.0
 https://www.underlay.org/schemas/:id                              → a schema and the collections using it
+https://www.underlay.org/:owner/:slug/used-by                     → what was built using the collection
+https://www.underlay.org/uses/:id                                 → a use's page
+https://www.underlay.org/uses/new?collection=:owner/:slug         → the form to declare a use
 
 Prefer a version-pinned URL when citing data: unpinned URLs follow the latest version. ARK
 identifiers (ark:NAAN/<id>.v1.2.0) also resolve to these pages and are the most durable option.
@@ -850,6 +858,67 @@ are copied after they are published. Nothing is deleted from the bucket.
 ARK identifiers:
 GET /ark:<NAAN>/<id>[.v1.2.0][/Type/id]   → 302 to the page; ?info or ?? for metadata, ?json for JSON
 GET /api/ark/resolve?path=<ark path>     → {type: "redirect", url, metadata} or 404
+
+---
+
+## Declaring Uses
+
+A use is something built using Underlay collections: a site, an internal tool, a book, or a script
+that maintains a collection. Declaring one lists it under each collection's "Used by" tab and on
+the owning organization's page, and can send it one webhook when any of those collections
+publishes a version. If you build something on Underlay data, declare it. Listing a collection
+grants no access to it. Docs: https://www.underlay.org/docs/uses
+
+POST /api/uses   (session, or a personal write/admin key; see "What a key may do")
+{
+  "name": "Shoreline Atlas",                      required, at most 100 characters
+  "description": "...",                           optional, at most 500
+  "link": "https://atlas.example.org",            optional, http or https
+  "public": true,                                 default true; private shows only to you, or
+                                                  to the members of the org it's for
+  "org": "coastal-survey",                        optional: an org you own or administer
+  "collections": [                                1 to 50, each one you can read
+    {"collection": "coastal-survey/sightings", "major": true, "minor": true, "patch": false},
+    "coastal-survey/stations"                     bare "owner/slug": no notifications
+  ],
+  "webhookUrl": "https://atlas.example.org/hook"  optional, https, not a private address
+}
+→ 201 the use: {id, name, ..., collections: [{owner, slug, name, public, major, minor, patch}],
+  canManage, webhook: {url, enabled, ...}, webhookSecret}
+  webhookSecret is returned only here (and when a URL is first set, the use changes owner, or the
+  secret is rotated): store it.
+A collection that doesn't exist and one you can't read are the same 422. 200 uses per person.
+
+GET    /api/uses                    → {"uses": [...]} the uses you made or manage
+GET    /api/uses/:id                → the use as you see it (private collections you can't read
+                                      appear as {"owner": null, "slug": null, "public": false})
+PATCH  /api/uses/:id                → the same fields, each optional; "collections" replaces the list;
+                                      a new "org" hands it on (422 if the new owner can't read one)
+DELETE /api/uses/:id
+POST   /api/uses/:id/image          → multipart, one JPEG/PNG/GIF/WebP up to 2 MiB (else the link's
+                                      og:image is used)
+POST   /api/uses/:id/webhook/test   → a signed "ping" delivery (collection: null), 10 a minute
+POST   /api/uses/:id/webhook/secret → {"webhookSecret"} a new secret
+GET    /api/uses/:id/deliveries     → recent deliveries; POST .../deliveries/:id/retry
+GET    /api/collections/:owner/:slug/used-by → {"uses": [...]}
+GET    /api/accounts/:slug/used-by  → {"count", "uses", "pinned"} (?only=pinned for just the pins)
+More (pins, hiding, stars): https://www.underlay.org/docs/api/uses
+
+Notifications: per collection, "major" (schemas changed), "minor" (records), "patch" (metadata),
+all false by default, so nothing is sent until you set one. A delivery is a POST signed as a
+collection webhook's (x-underlay-signature: sha256=<HMAC-SHA256(secret, body)>), with the body
+{event: "version.created", use: {id, name}, collection: {owner, slug}, version: {semver, hash,
+major, minor, patch, recordCount, assetCount}, bumpType, delivery: {id, timestamp}}.
+Underlay sends deliveries for versions your own tool pushed too: to skip them, keep the "hash"
+each of your commits returned and ignore deliveries whose version.hash matches.
+recordCount and assetCount are what the use's owner sees: whole for a member of the
+collection's org, public otherwise. Delivery is at least once; drop repeats by delivery.id.
+
+Ownership: a use with "org" is that org's and acts as the org: it lists public collections and
+the org's own, private ones too, never another org's private collection (422), and its owners
+and admins manage it, webhook included. Without "org" it is yours and acts as you: it lists what
+you can read, and stops listing (and getting deliveries for) a private collection when you lose
+access. To build on several orgs' private collections, declare the use as yours.
 
 ---
 

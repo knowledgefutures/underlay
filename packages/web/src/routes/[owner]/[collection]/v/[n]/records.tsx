@@ -21,7 +21,7 @@ export default function VersionRecordsPage() {
         <CollectionNav
           owner={owner!}
           collection={collection!}
-          isPublic={collectionData?.public}
+          info={collectionData}
           isOwner={!!isOwner}
           active="records"
           version={version.semver}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
+import StarButton from '~/components/StarButton'
 import { Badge } from '~/components/ui'
 import { bareSemver } from '~/lib/format'
 import { TokenLink, useShareToken, withToken } from '~/lib/share-token'
@@ -105,7 +106,7 @@ function VersionPicker({
 /**
  * Collection header, two rows:
  * - Top row is collection-wide: breadcrumb, visibility, Settings.
- * - Tab row is content: Overview / Records / Schemas / Assets / Versions, with
+ * - Tab row is content: Overview / Records / Schemas / Assets / Versions / Used by, with
  *   the version picker on its right edge scoping the version-aware tabs
  *   (Overview, Records, Schemas, Assets). Versions is the full history.
  *   On a phone the tabs scroll sideways under the picker's own row.
@@ -113,7 +114,7 @@ function VersionPicker({
 export function CollectionNav({
   owner,
   collection,
-  isPublic,
+  info,
   isOwner = false,
   active,
   version,
@@ -121,14 +122,22 @@ export function CollectionNav({
 }: {
   owner: string
   collection: string
-  isPublic?: boolean
+  /**
+   * The collection as GET /api/collections/:owner/:slug gives it, for the header: whether
+   * it's public, how many uses its Used by tab lists (the tab's count), and whether the
+   * signed-in viewer starred it (absent hides Star). Absent while it loads.
+   */
+  info?: { public?: boolean; usedBy?: number; starred?: boolean } | null
   isOwner?: boolean
-  active: 'overview' | 'records' | 'schemas' | 'assets' | 'versions'
+  active: 'overview' | 'records' | 'schemas' | 'assets' | 'versions' | 'used-by'
   /** The version currently in context (defaults to latest). Absent on empty collections. */
   version?: string
   /** Whether the version in context is the latest ready version. */
   isLatest?: boolean
 }) {
+  const isPublic = info?.public
+  const usedBy = info?.usedBy
+  const starred = info?.starred
   // No -mb-px here: inside a scroll container it would overflow vertically by
   // 1px and make the row scrollable. The wrapper carries the offset instead.
   const linkClass =
@@ -188,6 +197,14 @@ export function CollectionNav({
           )}
         </nav>
         <div className="flex shrink-0 items-center gap-4 pt-1 text-sm">
+          {starred !== undefined && (
+            <StarButton
+              key={`${owner}/${collection}`}
+              path={`/api/collections/${owner}/${collection}/star`}
+              initial={starred}
+              label="this collection"
+            />
+          )}
           {isOwner && (
             <Link
               to={`${base}/settings`}
@@ -236,6 +253,17 @@ export function CollectionNav({
             className={active === 'versions' ? activeClass : inactiveClass}
           >
             Versions
+          </TokenLink>
+          <TokenLink
+            to={`${base}/used-by`}
+            className={`${active === 'used-by' ? activeClass : inactiveClass} inline-flex items-center gap-1.5`}
+          >
+            Used by
+            {usedBy !== undefined && usedBy > 0 && (
+              <span className="bg-parchment-dark text-ink rounded-full px-2 text-xs font-normal">
+                {usedBy.toLocaleString('en-US')}
+              </span>
+            )}
           </TokenLink>
         </div>
         {version && (

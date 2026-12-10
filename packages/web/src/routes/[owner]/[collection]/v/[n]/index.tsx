@@ -18,7 +18,7 @@ export default function VersionOverviewPage() {
         <CollectionNav
           owner={owner!}
           collection={collection!}
-          isPublic={collectionData?.public}
+          info={collectionData}
           isOwner={!!isOwner}
           active="overview"
           version={version.semver}

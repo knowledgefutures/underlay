@@ -200,6 +200,50 @@ try {
   const { avatarUrl } = (await res.json()) as { avatarUrl: string }
   console.log(`uploaded a logo: ${avatarUrl}\n`)
 
+  // --- Two uses: a public one listing org/authors and the private collection, and a
+  // private one made for the org.
+  const declare = async (user: string, body: Record<string, unknown>) => {
+    const r = await call(
+      '/api/uses',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+      user,
+    )
+    if (r.status !== 201) throw new Error(`declare use: ${r.status} ${await r.text()}`)
+    return ((await r.json()) as { id: string }).id
+  }
+  const atlasId = await declare('u1', {
+    name: 'Authors Atlas',
+    description: 'Every author on a map.',
+    link: 'https://atlas.example.org/',
+    collections: [{ collection: 'org/authors', major: true }, 'org/secret'],
+    webhookUrl: 'https://hooks.example.org/atlas',
+  })
+  const toolId = await declare('u1', {
+    name: 'Review Tool',
+    public: false,
+    org: 'org',
+    collections: ['org/secret'],
+  })
+  res = await call(
+    '/api/accounts/org/pinned-uses',
+    {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pinned: [toolId, atlasId] }),
+    },
+    'u1',
+  )
+  if (res.status !== 200) throw new Error(`pin uses: ${res.status} ${await res.text()}`)
+  for (const path of ['/api/collections/org/authors/star', `/api/uses/${atlasId}/star`]) {
+    res = await call(path, { method: 'PUT' }, 'u2')
+    if (res.status !== 200) throw new Error(`star: ${res.status} ${await res.text()}`)
+  }
+  console.log('declared two uses, starred two things\n')
+
   // --- Pages.
   // A record hash and a schema id, for the provenance and schema pages.
   const page = (await (await call(`${base}/versions/latest/records?type=Author`)).json()) as {
@@ -309,6 +353,130 @@ try {
       location: '/org/authors/v/1.0.0/assets',
     },
     { path: '/org', status: 200, has: ['Smoke Org', 'authors'], lacks: ['secret'] },
+    // Uses: the org's sidebar, its Used by tab, the collection's, a use's page, the form.
+    {
+      path: '/org',
+      status: 200,
+      has: ['Used by', 'Authors Atlas', 'All 1', 'Declare new use'],
+      lacks: ['Review Tool', 'Edit pins'],
+    },
+    {
+      path: '/org',
+      status: 200,
+      has: ['Review Tool', 'Authors Atlas', 'All 2', 'Edit pins'],
+      user: 'u1',
+    },
+    // A plain member sees the org's private use, but can't change the pins.
+    { path: '/org', status: 200, has: ['Review Tool', 'All 2'], lacks: ['Edit pins'], user: 'u2' },
+    {
+      path: '/org?tab=used-by',
+      status: 200,
+      has: [
+        'Smoke Org&#x27;s collections',
+        'Authors Atlas',
+        'atlas.example.org',
+        'a private collection',
+      ],
+      lacks: ['Review Tool', 'org/secret'],
+    },
+    {
+      path: '/org/authors/used-by',
+      status: 200,
+      has: [
+        'Used by — org/authors',
+        'Built using this collection',
+        'Authors Atlas',
+        'Use this collection',
+      ],
+      // The private collection the use also lists is a count, never a name.
+      lacks: ['org/secret', 'Review Tool'],
+    },
+    {
+      path: `/uses/${atlasId}`,
+      status: 200,
+      has: [
+        'Authors Atlas',
+        'Every author on a map.',
+        'Ada',
+        'org/authors',
+        'A private collection',
+      ],
+      lacks: ['>Edit<', 'hooks.example.org', 'notify on', 'org/secret'],
+    },
+    // A plain member: no editing, hiding, or webhook on someone else's use.
+    {
+      path: `/uses/${atlasId}`,
+      status: 200,
+      has: ['Authors Atlas', 'org/secret'],
+      lacks: ['>Edit<', 'Hide from', 'Take over', 'hooks.example.org', 'notify on'],
+      user: 'u2',
+    },
+    {
+      path: `/uses/${atlasId}`,
+      status: 200,
+      has: [
+        '>Edit<',
+        'org/secret',
+        'hooks.example.org/atlas',
+        'notify on',
+        'major',
+        'Hide from Smoke Org',
+      ],
+      user: 'u1',
+    },
+    { path: `/uses/${toolId}`, status: 404 },
+    { path: `/uses/${toolId}`, status: 200, has: ['Review Tool', 'Private'], user: 'u2' },
+    {
+      path: '/uses/new?collection=org/authors',
+      status: 200,
+      has: ['Declare new use', 'org/authors'],
+      user: 'u1',
+    },
+    { path: '/uses/new', status: 302, location: '/login' },
+    {
+      path: '/starred',
+      status: 200,
+      has: ['Starred', 'org/authors', 'Authors Atlas'],
+      user: 'u2',
+    },
+    { path: '/starred', status: 302, location: '/login' },
+    {
+      path: '/org/authors/used-by',
+      status: 200,
+      has: ['aria-pressed="true"', 'Starred'],
+      user: 'u2',
+    },
+    { path: '/org/authors/used-by', status: 200, lacks: ['Add to your Starred list'] },
+    {
+      path: `/uses/${atlasId}/edit`,
+      status: 200,
+      has: ['Edit use', 'Authors Atlas', 'hooks.example.org/atlas', 'Notify on', 'Delete this use'],
+      user: 'u1',
+    },
+    { path: `/uses/${atlasId}/edit`, status: 404, user: 'u2' },
+    {
+      path: '/settings/uses',
+      status: 200,
+      has: ['My uses', 'Authors Atlas', 'Review Tool'],
+      user: 'u1',
+    },
+    { path: '/org/settings/uses', status: 200, has: ['Our uses', 'Review Tool'], user: 'u1' },
+    {
+      path: '/org/settings/uses',
+      status: 200,
+      // Members may see the org's uses (its private ones show them anyway); the list is
+      // for owners and admins.
+      has: ['Only organization owners and admins can see this.'],
+      user: 'u2',
+    },
+    {
+      path: '/org/settings/page',
+      status: 200,
+      has: ['Pinned under Used by', 'Review Tool', 'Pinned collections'],
+      // One button saves the page, pins included.
+      lacks: ['Save pins'],
+      user: 'u1',
+    },
     { path: `/records/${adaHash}`, status: 200, has: ['Ada Lovelace', 'org/authors'] },
     { path: '/records/abc123', status: 404 },
     { path: `/schemas/${schemaId}`, status: 200, has: ['born', 'org/authors'] },
@@ -404,6 +572,13 @@ try {
     { path: '/docs/cli/commands', status: 200, has: ['underlay push'] },
     { path: '/docs/api/records', status: 200, has: ['/api/schemas', 'Visibility'] },
     { path: '/docs/api/sync-and-integrations', status: 200, has: ['Tree sync', 'Webhooks'] },
+    {
+      path: '/docs/uses',
+      status: 200,
+      has: ['Declaring uses', 'Who owns it', 'Handing it on', 'Your own pushes', 'POST /api/uses'],
+      lacks: ['manager', 'Take over'],
+    },
+    { path: '/docs/api/uses', status: 200, has: ['Uses API', 'GET /api/uses/:id/deliveries'] },
     { path: '/org/secret', status: 404 },
     { path: '/org/secret', status: 200, has: ['secret'], user: 'u1' },
     { path: '/org/nope', status: 404 },

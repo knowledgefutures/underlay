@@ -27,6 +27,7 @@ import { isUniqueViolation } from '../db/errors.js'
 import * as schema from '../db/schema.js'
 import { deleteOrgAvatars } from '../lib/avatars.js'
 import { validateOrgSlug } from '../lib/slug.js'
+import { forgetUses } from '../uses/uses.js'
 import { capRole, isAdmin, jsonError } from './access.js'
 
 /**
@@ -144,11 +145,23 @@ export function accountRoutes() {
     if (body?.confirmEmail !== u.email) {
       return jsonError(c, 422, 'Email confirmation does not match')
     }
-    // Members, sessions, accounts and sent invitations cascade from the user row.
+    // Members, sessions, accounts and sent invitations cascade from the user row. Uses they
+    // made for no org go with them; those for an org stay, for its admins to take over.
+    const gone = await db
+      .select({ id: schema.uses.id })
+      .from(schema.uses)
+      .where(and(eq(schema.uses.madeBy, userId), isNull(schema.uses.organizationId)))
     await db.batch([
       db.delete(schema.apikey).where(eq(schema.apikey.referenceId, userId)),
+      db
+        .delete(schema.uses)
+        .where(and(eq(schema.uses.madeBy, userId), isNull(schema.uses.organizationId))),
       db.delete(schema.user).where(eq(schema.user.id, userId)),
     ])
+    await forgetUses(
+      c.var.ports,
+      gone.map((u) => u.id),
+    )
     return c.json({ ok: true })
   })
 
@@ -361,13 +374,21 @@ export function accountRoutes() {
         `This organization still holds ${held} collection${held === 1 ? '' : 's'}. Delete or transfer them first.`,
       )
     }
-    // Members, invitations, locations and placements cascade from the org row.
+    // Members, invitations, locations, placements and uses made for it cascade from the org row.
     const { db } = c.var.ports
+    const uses = await db
+      .select({ id: schema.uses.id })
+      .from(schema.uses)
+      .where(eq(schema.uses.organizationId, org.id))
     await db.batch([
       db.delete(schema.apikey).where(eq(schema.apikey.referenceId, org.id)),
       db.delete(schema.organization).where(eq(schema.organization.id, org.id)),
     ])
     await deleteOrgAvatars(c.var.ports.publicAssets, org.id)
+    await forgetUses(
+      c.var.ports,
+      uses.map((u) => u.id),
+    )
     return c.json({ ok: true })
   })
 

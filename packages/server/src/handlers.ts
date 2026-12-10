@@ -34,6 +34,7 @@ import * as schema from './db/schema.js'
 import './push/compact.js'
 import './push/parallel.js'
 import './refs/log.js'
+import './uses/social-image.js'
 import { registerJob } from './jobs.js'
 import { recheckLocations } from './locations/locations.js'
 import { laggingPlacements, queueMirrors } from './locations/mirror.js'
@@ -47,10 +48,12 @@ import './v3/offsets.js'
 import { expireUploads, recoverUploads } from './v3/uploads.js'
 import { queueInfoBackfill } from './versions/collection-info.js'
 import { appendVersionLog } from './versions/commit.js'
+import { queueUseDeliveries } from './webhooks/uses.js'
 import { enqueueDeliveries, purgeOldDeliveries } from './webhooks/webhooks.js'
 
 registerJob('version.published', async (job, ports) => {
   await enqueueDeliveries(ports, String(job.versionId), job.bump as BumpType)
+  await queueUseDeliveries(ports, String(job.versionId), job.bump as BumpType)
   const [v] = await ports.db
     .select({
       collectionId: schema.versions.collectionId,

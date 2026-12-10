@@ -4,15 +4,17 @@ import { Link, useLoaderData, useParams } from 'react-router'
 import type { OrgCollection } from '~/components/org-page'
 import OrgPageSettings from '~/components/org-page-settings'
 import SettingsLayout, { orgSettingsRail } from '~/components/SettingsLayout'
+import type { UseView } from '~/components/uses'
 import { useAppContext } from '~/lib/app-context'
 
 /** How the organization's public page looks: cover, pinned collections, provenance note. */
 export default function OwnerPageSettings() {
   const { owner } = useParams()
   const { currentUser } = useAppContext()
-  const { orgData, collections } = useLoaderData() as {
+  const { orgData, collections, usedBy } = useLoaderData() as {
     orgData: any
     collections: OrgCollection[]
+    usedBy: { uses: UseView[]; pinned: string[] }
   }
 
   const org = currentUser?.orgs?.find((o: any) => o.slug === owner)
@@ -51,6 +53,7 @@ export default function OwnerPageSettings() {
             provenanceNote: orgData.provenanceNote ?? null,
           }}
           collections={collections}
+          usedBy={usedBy}
         />
       ) : (
         <p className="text-ink-muted text-sm">

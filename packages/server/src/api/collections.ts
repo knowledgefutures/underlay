@@ -18,11 +18,13 @@ import type { AppEnv } from '../app.js'
 import { chunks } from '../db/chunks.js'
 import * as schema from '../db/schema.js'
 import type { Db } from '../ports.js'
+import { collectionUsedByCount, viewerOf } from '../uses/uses.js'
 import { metadataOf } from '../v3/catalog.js'
 import { readStore, readView } from '../v3/read-cache.js'
 import { jsonError, type Principal, reachesOrg, requireCollection } from './access.js'
 import { collectionArk } from './ark.js'
 import { membership } from './manage.js'
+import { isStarred } from './stars.js'
 
 type VersionRow = typeof schema.versions.$inferSelect
 
@@ -345,6 +347,14 @@ export function collectionRoutes() {
         }
       }
     }
+    // Per caller: how many uses its Used by tab lists, and whether they starred it (their
+    // own list; no counts). Run together, since every collection page asks.
+    const [usedBy, starred] = await Promise.all([
+      viewerOf(db, c.var.principal).then((v) => collectionUsedByCount(db, v, col)),
+      c.var.principal?.scope === 'session'
+        ? isStarred(db, c.var.principal.userId, 'collection', col.id)
+        : false,
+    ])
     // The standard members (spec 11.3.3) mirror collection.json; `public`,
     // `ownerSlug`, `ownerName` and `latestVersion` are v1's, which the UI reads.
     return c.json({
@@ -368,6 +378,8 @@ export function collectionRoutes() {
       ownerSlug: access.owner.slug,
       ownerName: access.owner.name,
       latestVersion,
+      usedBy,
+      starred,
     })
   })
 

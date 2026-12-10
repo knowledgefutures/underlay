@@ -11,10 +11,11 @@ export const handle = {
 
 export async function loader({ params, request }: LoaderFunctionArgs) {
   const api = loaderApi(request)
-  const [orgData, collections] = await Promise.all([
+  const [orgData, collections, usedBy] = await Promise.all([
     api.json(`/api/accounts/${params.owner}`, null),
     api.json(`/api/accounts/${params.owner}/collections`, []),
+    api.json(`/api/accounts/${params.owner}/used-by`, { uses: [], pinned: [] }),
   ])
   if (!orgData) throw new Response('Not Found', { status: 404 })
-  return { orgData, collections: Array.isArray(collections) ? collections : [] }
+  return { orgData, collections: Array.isArray(collections) ? collections : [], usedBy }
 }

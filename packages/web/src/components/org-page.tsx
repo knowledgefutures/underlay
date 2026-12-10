@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 
 import { ButtonLink, EmptyState, Input, Select } from '~/components/ui'
+import { UseSideRow, type UseView } from '~/components/uses'
 import { formatBytesFixed, formatCount, formatDate, tagLabel } from '~/lib/format'
 import { useSizedImage } from '~/lib/images'
 import { renderMarkdown } from '~/lib/markdown'
@@ -204,7 +205,7 @@ export function Cover({
   )
 }
 
-export type OrgTab = 'overview' | 'collections' | 'members' | 'activity'
+export type OrgTab = 'overview' | 'collections' | 'used-by' | 'members' | 'activity'
 
 export function OrgHeader({
   account,
@@ -704,7 +705,66 @@ export function UseThisData({
             Docs
           </Link>
         </p>
+        <p className="text-ink-muted text-xs">
+          Building something with it?{' '}
+          <Link
+            to={
+              example
+                ? `/uses/new?collection=${encodeURIComponent(`${owner}/${example.slug}`)}`
+                : '/uses/new'
+            }
+            className="text-link hover:underline"
+          >
+            Declare new use
+          </Link>{' '}
+          to be listed under Used by.
+        </p>
       </div>
+    </section>
+  )
+}
+
+/**
+ * Uses in the sidebar, under Used by: the org's pins, in its order, as rows, then a link
+ * to the tab with everything. Owners and admins also get a link to edit the pins.
+ */
+export function UsedBySidebar({
+  owner,
+  pinned,
+  total,
+  editPins,
+}: {
+  owner: string
+  pinned: UseView[]
+  total: number
+  editPins: boolean
+}) {
+  return (
+    <section>
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <h2 className="text-ink-muted text-xs font-semibold tracking-wide uppercase">Used by</h2>
+        <Link
+          to={`/${owner}?tab=used-by`}
+          preventScrollReset
+          className="text-link text-[13px] hover:underline"
+        >
+          All {n(total)}
+        </Link>
+      </div>
+      {pinned.length > 0 && (
+        <ul>
+          {pinned.map((u) => (
+            <UseSideRow key={u.id} use={u} />
+          ))}
+        </ul>
+      )}
+      {editPins && (
+        <p className="mt-2 text-xs">
+          <Link to={`/${owner}/settings/page#pinned-uses`} className="text-link hover:underline">
+            Edit pins
+          </Link>
+        </p>
+      )}
     </section>
   )
 }
