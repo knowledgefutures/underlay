@@ -513,7 +513,18 @@ export function CollectionsBrowser({
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   }, [collections])
 
-  const parsed = useMemo(() => parseSearch(q), [q])
+  const parsed = useMemo(() => {
+    const all = parseSearch(q)
+    // A tag term still being typed (`tag:con`) that only begins a tag doesn't filter yet,
+    // so the list doesn't empty behind the suggestions; a whole tag, or no tag, does.
+    const typing = typingTag(q)
+    if (!typing) return all
+    const key = tagKey(typing.prefix)
+    const keys = allTags.map(([t]) => tagKey(t))
+    if (!key || (!keys.includes(key) && keys.some((k) => k.startsWith(key))))
+      return { ...all, tags: parseSearch(q.slice(0, typing.start)).tags }
+    return all
+  }, [q, allTags])
   const shown = useMemo(() => {
     const needle = parsed.text.toLowerCase()
     return collections
@@ -564,8 +575,8 @@ export function CollectionsBrowser({
     const found = allTags.find(([t]) => tagMatches(t, key))
     return tagLabel(found ? found[0] : key)
   })
-  // The placeholder shows the syntax with a tag this org actually uses.
-  const example = allTags[0]?.[0]
+  // The placeholder shows the syntax with a tag this org uses that narrows the list.
+  const example = (allTags.find(([, n]) => n < collections.length) ?? allTags[0])?.[0]
 
   return (
     <section>
