@@ -460,8 +460,9 @@ export default function UseForm({
           </p>
         ) : (
           <p className="text-ink-muted mt-1 text-xs">
-            Public collections, or private ones you can read. Listing a collection gives no access
-            to it.
+            {forOrg
+              ? `Public collections, or ${forName}'s own. Listing a collection gives no access to it.`
+              : 'Public collections, or private ones you can read. Listing a collection gives no access to it.'}
           </p>
         )}
       </div>
