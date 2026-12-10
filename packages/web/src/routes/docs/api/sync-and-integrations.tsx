@@ -308,6 +308,14 @@ export default function DocsApiSyncAndIntegrations() {
         in or with an admin API key; write and read keys, and keys confined to specific collections
         whatever their scope, get <code>403</code>.
       </p>
+      <p>
+        To hear about collections you don&rsquo;t manage, or several at once, declare a use instead:
+        one webhook for every collection it lists, for the kinds of version you choose (
+        <Link to="/docs/uses#webhooks" className="text-link underline">
+          Declaring uses
+        </Link>
+        ).
+      </p>
 
       <Endpoint route="GET …/:owner/:slug/webhooks" scope="Auth: org owner or admin">
         <p>

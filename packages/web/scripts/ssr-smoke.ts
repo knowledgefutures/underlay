@@ -572,6 +572,12 @@ try {
     { path: '/docs/cli/commands', status: 200, has: ['underlay push'] },
     { path: '/docs/api/records', status: 200, has: ['/api/schemas', 'Visibility'] },
     { path: '/docs/api/sync-and-integrations', status: 200, has: ['Tree sync', 'Webhooks'] },
+    {
+      path: '/docs/uses',
+      status: 200,
+      has: ['Declaring uses', 'Which keys can declare', 'Your own pushes', 'POST /api/uses'],
+    },
+    { path: '/docs/api/uses', status: 200, has: ['Uses API', 'GET /api/uses/:id/deliveries'] },
     { path: '/org/secret', status: 404 },
     { path: '/org/secret', status: 200, has: ['secret'], user: 'u1' },
     { path: '/org/nope', status: 404 },

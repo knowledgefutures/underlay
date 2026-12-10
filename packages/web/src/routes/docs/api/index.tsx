@@ -326,6 +326,12 @@ export default function DocsApi() {
           </Link>
           : exports, webhooks, ARKs, health, abuse reports
         </div>
+        <div>
+          <Link to="/docs/api/uses" className="text-link underline">
+            Uses
+          </Link>
+          : declare what you built using collections, Used by, webhooks on uses, stars
+        </div>
       </nav>
     </DocsLayout>
   )
