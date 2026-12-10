@@ -522,7 +522,7 @@ export function useRoutes() {
           id: d.id,
           event: d.event,
           collection: shown ? `${owner}/${col.slug}` : null,
-          private: !!d.collectionId && !shown,
+          private: !!col && !shown,
           semver: shown ? d.semver : null,
           bumpType: d.bumpType,
           status: d.status,
