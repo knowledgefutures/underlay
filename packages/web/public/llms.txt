@@ -884,23 +884,25 @@ POST /api/uses   (session, or a personal write/admin key; see "What a key may do
   "webhookUrl": "https://atlas.example.org/hook"  optional, https, not a private address
 }
 → 201 the use: {id, name, ..., collections: [{owner, slug, name, public, major, minor, patch}],
-  canManage, isManager, webhook: {url, enabled, ...}, webhookSecret}
-  webhookSecret is returned only here (and when a URL is first set or the secret rotated): store it.
+  canManage, webhook: {url, enabled, ...}, webhookSecret}
+  webhookSecret is returned only here (and when a URL is first set, the use changes owner, or the
+  secret is rotated): store it.
 A collection that doesn't exist and one you can't read are the same 422. 200 uses per person.
 
 GET    /api/uses                    → {"uses": [...]} the uses you made or manage
 GET    /api/uses/:id                → the use as you see it (private collections you can't read
                                       appear as {"owner": null, "slug": null, "public": false})
-PATCH  /api/uses/:id                → the same fields, each optional; "collections" replaces the list
+PATCH  /api/uses/:id                → the same fields, each optional; "collections" replaces the list;
+                                      a new "org" hands it on (422 if the new owner can't read one)
 DELETE /api/uses/:id
 POST   /api/uses/:id/image          → multipart, one JPEG/PNG/GIF/WebP up to 2 MiB (else the link's
                                       og:image is used)
-POST   /api/uses/:id/webhook/test   → a signed "ping" delivery (collection: null)
-POST   /api/uses/:id/webhook/secret → {"webhookSecret"} a new secret (the use's manager only)
+POST   /api/uses/:id/webhook/test   → a signed "ping" delivery (collection: null), 10 a minute
+POST   /api/uses/:id/webhook/secret → {"webhookSecret"} a new secret
 GET    /api/uses/:id/deliveries     → recent deliveries; POST .../deliveries/:id/retry
 GET    /api/collections/:owner/:slug/used-by → {"uses": [...]}
 GET    /api/accounts/:slug/used-by  → {"count", "uses", "pinned"} (?only=pinned for just the pins)
-More (pins, hiding, takeover, stars): https://www.underlay.org/docs/api/uses
+More (pins, hiding, stars): https://www.underlay.org/docs/api/uses
 
 Notifications: per collection, "major" (schemas changed), "minor" (records), "patch" (metadata),
 all false by default, so nothing is sent until you set one. A delivery is a POST signed as a
@@ -909,8 +911,14 @@ collection webhook's (x-underlay-signature: sha256=<HMAC-SHA256(secret, body)>),
 major, minor, patch, recordCount, assetCount}, bumpType, delivery: {id, timestamp}}.
 Underlay sends deliveries for versions your own tool pushed too: to skip them, keep the "hash"
 each of your commits returned and ignore deliveries whose version.hash matches.
-A use follows its manager's access (its maker, until an org admin takes it over): it is listed
-under a private collection, and gets its deliveries, only while the manager can read it.
+recordCount and assetCount are what the use's owner sees: whole for a member of the
+collection's org, public otherwise. Delivery is at least once; drop repeats by delivery.id.
+
+Ownership: a use with "org" is that org's and acts as the org: it lists public collections and
+the org's own, private ones too, never another org's private collection (422), and its owners
+and admins manage it, webhook included. Without "org" it is yours and acts as you: it lists what
+you can read, and stops listing (and getting deliveries for) a private collection when you lose
+access. To build on several orgs' private collections, declare the use as yours.
 
 ---
 

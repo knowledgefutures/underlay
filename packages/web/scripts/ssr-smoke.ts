@@ -575,7 +575,8 @@ try {
     {
       path: '/docs/uses',
       status: 200,
-      has: ['Declaring uses', 'Which keys can declare', 'Your own pushes', 'POST /api/uses'],
+      has: ['Declaring uses', 'Who owns it', 'Handing it on', 'Your own pushes', 'POST /api/uses'],
+      lacks: ['manager', 'Take over'],
     },
     { path: '/docs/api/uses', status: 200, has: ['Uses API', 'GET /api/uses/:id/deliveries'] },
     { path: '/org/secret', status: 404 },

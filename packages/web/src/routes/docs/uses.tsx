@@ -28,7 +28,6 @@ const declareRes = `{
      "major": false, "minor": false, "patch": false}
   ],
   "canManage": true,
-  "isManager": true,
   "webhook": {"url": "https://atlas.example.org/hooks/underlay", "enabled": true, …},
   "webhookSecret": "ulwhsec_3f9a…",
   …
@@ -86,16 +85,15 @@ export default function DocsUses() {
           name&rsquo;s first letter.
         </li>
         <li>
-          <strong>Public or private</strong>. A private use shows only to you or, made for an
-          organization, to its members.
+          <strong>Public or private</strong>. A private use shows only to its owner: you, or the
+          organization&rsquo;s members.
         </li>
         <li>
-          <strong>For</strong>: just you, or an organization you own or administer. Its owners and
-          admins can then edit it too.
+          <strong>For</strong>: its owner, you or an organization you own or administer (below).
         </li>
         <li>
-          <strong>Collections it uses</strong>: 1 to 50, each one you can read, public or private.
-          One list, whether the use reads a collection, pushes to it, or both.
+          <strong>Collections it uses</strong>: 1 to 50, each one its owner can read, public or
+          private. One list, whether the use reads a collection, pushes to it, or both.
         </li>
         <li>
           <strong>Webhook</strong>, optional: one URL for all its collections, and per collection,
@@ -103,14 +101,36 @@ export default function DocsUses() {
         </li>
       </ul>
 
-      <h2 id="who-sees-it">Who sees it</h2>
+      <h2 id="who-owns-it">Who owns it</h2>
+      <p>
+        A use has one owner, and acts with that owner&rsquo;s access: it lists only collections its
+        owner can read, and gets their webhooks only while its owner can read them.
+      </p>
+      <ul>
+        <li>
+          <strong>Your own use</strong> lists public collections and the private ones you can read.
+          When you lose access to one, it drops off that collection&rsquo;s Used by and its webhooks
+          stop. Only you see it when it&rsquo;s private, and only you edit it.
+        </li>
+        <li>
+          <strong>An organization&rsquo;s use</strong> acts as the organization: it lists public
+          collections and the organization&rsquo;s own, private ones included, but never another
+          organization&rsquo;s private collection, even one you can read. Its owners and admins edit
+          it, webhook included, and its members see it when it&rsquo;s private. It stays the
+          organization&rsquo;s when the person who declared it leaves.
+        </li>
+      </ul>
       <p>
         A public use is listed under Used by for anyone who can see the collection. A private
         collection it lists shows by name only to people who can read it; everyone else sees
-        &ldquo;a private collection&rdquo;. A use follows the access of its <strong>manager</strong>
-        , the person who declared it until an organization takes it over: it is listed under a
-        private collection, and gets that collection&rsquo;s webhooks, only while its manager can
-        read the collection.
+        &ldquo;a private collection&rdquo;.
+      </p>
+      <p>
+        <strong>Handing it on.</strong> Changing For moves a use to another owner: from you to an
+        organization you administer, between two organizations you administer, or back to you if you
+        declared it. The new owner must be able to read every collection it lists, or the change is
+        refused with the ones in the way named. Its webhook keeps its URL, gets a new secret (shown
+        once), and starts a new delivery log.
       </p>
 
       <h2 id="declare-one">Declare one</h2>
@@ -161,12 +181,15 @@ export default function DocsUses() {
       </p>
       <CodeBlock>{deliveryBody}</CodeBlock>
       <p>
-        The body is a collection webhook&rsquo;s plus <code>use</code>. Check{' '}
+        The body is a collection webhook&rsquo;s plus <code>use</code>. The counts are those the
+        use&rsquo;s owner sees: a version&rsquo;s whole counts for a member of the
+        collection&rsquo;s organization, its public counts for anyone else. Check{' '}
         <code>X-Underlay-Signature</code>: <code>sha256=</code> and the hex HMAC-SHA256 of the raw
-        body with your secret. A test ping (<code>POST /api/uses/:id/webhook/test</code>) has event{' '}
-        <code>ping</code> and <code>collection: null</code>. Failures are retried as for collection
-        webhooks (up to 5 attempts, a minute apart and doubling, at most 6 hours), and deliveries
-        are kept for 30 days.
+        body with your secret. A test ping (<code>POST /api/uses/:id/webhook/test</code>, up to 10 a
+        minute) has event <code>ping</code> and <code>collection: null</code>. Failures are retried
+        as for collection webhooks (up to 5 attempts, a minute apart and doubling, at most 6 hours),
+        and deliveries are kept for 30 days. Delivery is at least once: use <code>delivery.id</code>{' '}
+        to drop a repeat.
       </p>
       <p>
         <strong>Your own pushes.</strong> A delivery goes out for every version of a kind you asked
@@ -175,22 +198,16 @@ export default function DocsUses() {
       </p>
       <CodeBlock>{skipOwn}</CodeBlock>
       <p>
-        Only the use&rsquo;s manager sets the URL and rotates the secret: its deliveries carry news
-        of every private collection the manager can read. An organization&rsquo;s other owners and
-        admins can turn deliveries off or remove the webhook, and see its deliveries, with
-        collections they can&rsquo;t read left unnamed.
+        An organization&rsquo;s use&rsquo;s webhook is the organization&rsquo;s: any of its owners
+        and admins can change the URL, rotate the secret, or turn it off. When someone who set one
+        up leaves, check where it sends.
       </p>
 
       <h2 id="for-organizations">For organizations</h2>
       <ul>
         <li>
-          <strong>Our uses</strong> (organization settings) lists the uses made for the
-          organization. Its owners and admins can edit each one.
-        </li>
-        <li>
-          <strong>Takeover.</strong> When a use&rsquo;s manager leaves the organization it&rsquo;s
-          for, it shows &ldquo;Maker left&rdquo;, and an owner or admin can take it over. It then
-          follows their access.
+          <strong>Our uses</strong> (organization settings) lists the organization&rsquo;s own uses.
+          Its owners and admins can edit each one.
         </li>
         <li>
           <strong>Pins.</strong> Settings &rsaquo; Page pins up to 8 uses under Used by in the
@@ -202,10 +219,6 @@ export default function DocsUses() {
           tabs. Members still see it, marked Hidden. Hiding changes only what the page shows: the
           use&rsquo;s webhooks and its own page are unchanged. To keep one of your own out of sight,
           make it private.
-        </li>
-        <li>
-          <strong>Who it&rsquo;s for</strong> changes only by its manager, and only its maker can
-          make it theirs alone again.
         </li>
       </ul>
 

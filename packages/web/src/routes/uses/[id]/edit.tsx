@@ -24,7 +24,7 @@ export default function EditUsePage() {
     }
     void navigate(use.org ? `/${use.org.slug}/settings/uses` : '/settings/uses')
   }
-  // Collections the editor can't read aren't shown or sent; the API keeps them as they are.
+  // Collections its owner can no longer read (access lost, or moved) aren't sent: saving drops them.
   const unseen = use.collections.filter((c) => !c.slug).length
   const collections: PickedCollection[] = use.collections
     .filter((c) => c.slug)

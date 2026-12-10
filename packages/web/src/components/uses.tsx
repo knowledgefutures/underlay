@@ -36,11 +36,8 @@ export interface UseView {
   createdAt: string
   updatedAt: string
   canManage: boolean
-  /** The viewer is its manager: they alone set where its webhook sends and see its secret. */
-  isManager?: boolean
-  needsClaim?: boolean
-  managedBy?: { name: string } | null
-  takenOverAt?: string | null
+  /** The viewer declared it (for those who manage it): only they make an org's use theirs. */
+  madeByYou?: boolean
   /** Orgs that hid it from their pages (for its managers). */
   hiddenBy?: { slug: string; name: string }[]
   /** In an org's Used by, for its members: the org hid it. */

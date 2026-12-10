@@ -57,10 +57,7 @@ const view = `{
   "updatedAt": "…",
   "canManage": true,
   // For those who can manage it:
-  "isManager": true,
-  "needsClaim": false,
-  "managedBy": null,                    // {"name"} once someone else took it over
-  "takenOverAt": null,
+  "madeByYou": true,
   "hiddenBy": [{"slug": "other-lab", "name": "Other Lab"}],
   "webhook": {"url": "https://…", "enabled": true, "lastDeliveryAt": "…", "lastStatus": "success"}
 }`
@@ -91,9 +88,13 @@ export default function DocsApiUses() {
       <p>
         Declaring and changing a use take a signed-in session or a personal API key (made in your
         own settings, not confined to some collections); other keys get <code>403</code>, and{' '}
-        <code>read</code> keys can only read. Managing a use (<code>canManage</code>) is for its
-        manager and, for a use made for an organization, that organization&rsquo;s owners and
-        admins. A use the caller can&rsquo;t see answers <code>404</code>.
+        <code>read</code> keys can only read. A use is owned by an organization, or else by the
+        person who declared it, and acts with its owner&rsquo;s access (
+        <Link to="/docs/uses#who-owns-it" className="text-link underline">
+          Who owns it
+        </Link>
+        ). An organization&rsquo;s owners and admins manage its uses (<code>canManage</code>); a
+        person, their own. A use the caller can&rsquo;t see answers <code>404</code>.
       </p>
 
       <h2 id="the-use">The use</h2>
@@ -128,12 +129,13 @@ export default function DocsApiUses() {
 
       <Endpoint route="PATCH /api/uses/:id" scope="Auth: those who manage it">
         <p>
-          The fields of a declaration, each optional. <code>collections</code> replaces the list;
-          collections the caller can&rsquo;t read stay as they were. Changing <code>org</code> is
-          for the use&rsquo;s manager only, and <code>null</code> (just you) for its maker. Setting
-          a new <code>webhookUrl</code> is for its manager only; others may set it to{' '}
-          <code>null</code> or change <code>webhookEnabled</code>. A first URL returns{' '}
-          <code>webhookSecret</code>, once.
+          The fields of a declaration, each optional. <code>collections</code> replaces the list,
+          each one its owner can read; one it can no longer read drops when the list leaves it out.
+          A new <code>org</code> hands the use on (an organization the caller administers, or{' '}
+          <code>null</code> for the person who declared it): <code>422</code> naming the collections
+          the new owner can&rsquo;t read, else a new <code>webhookSecret</code>, once, and a fresh
+          delivery log. A first <code>webhookUrl</code> also returns <code>webhookSecret</code>,
+          once.
         </p>
       </Endpoint>
 
@@ -152,14 +154,6 @@ export default function DocsApiUses() {
         <p>Removes the image; the link&rsquo;s social image is looked for again.</p>
       </Endpoint>
 
-      <Endpoint route="POST /api/uses/:id/claim" scope="Auth: org owner or admin">
-        <p>
-          Take over a use made for the organization whose manager is no longer a member (
-          <code>needsClaim</code>). <code>409</code> if its manager is still a member, or someone
-          took it over first.
-        </p>
-      </Endpoint>
-
       <h2 id="webhook">Webhook</h2>
       <p>
         The payload, signature, and retries are in{' '}
@@ -168,7 +162,7 @@ export default function DocsApiUses() {
         </Link>
         .
       </p>
-      <Endpoint route="POST /api/uses/:id/webhook/secret" scope="Auth: its manager">
+      <Endpoint route="POST /api/uses/:id/webhook/secret" scope="Auth: those who manage it">
         <p>
           A new secret, returned once as <code>{'{"ok": true, "webhookSecret"}'}</code>. The old one
           stops signing at once.
@@ -176,8 +170,8 @@ export default function DocsApiUses() {
       </Endpoint>
       <Endpoint route="POST /api/uses/:id/webhook/test" scope="Auth: those who manage it">
         <p>
-          Queue a signed <code>ping</code>, logged with the deliveries. Returns{' '}
-          <code>{'{"ok": true, "deliveryId"}'}</code>.
+          Queue a signed <code>ping</code>, logged with the deliveries; up to 10 a minute, then{' '}
+          <code>429</code>. Returns <code>{'{"ok": true, "deliveryId"}'}</code>.
         </p>
       </Endpoint>
       <Endpoint route="GET /api/uses/:id/deliveries?limit=" scope="Auth: those who manage it">
@@ -193,8 +187,9 @@ export default function DocsApiUses() {
         scope="Auth: those who manage it"
       >
         <p>
-          Send a delivery again, with its attempts reset. It isn&rsquo;t sent if the manager can no
-          longer read its collection.
+          Send a delivery again, from its first attempt; a retry already scheduled is dropped.{' '}
+          <code>409</code> while it is waiting to be sent. It isn&rsquo;t sent if the use&rsquo;s
+          owner can no longer read its collection.
         </p>
       </Endpoint>
 

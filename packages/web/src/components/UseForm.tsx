@@ -54,7 +54,7 @@ export default function UseForm({
   /** The use being edited; absent to declare a new one. */
   use?: UseView
   initialCollections: PickedCollection[]
-  /** Collections it lists that the editor can't read: not shown, and kept as they are. */
+  /** Collections it lists that its owner can no longer read: not shown, dropped on save. */
   unseen?: number
   /** The org slug the For field starts on. */
   initialFor?: string | null
@@ -199,20 +199,23 @@ export default function UseForm({
   }
 
   const flagsVisible = !!webhookUrl.trim()
-  // Where the webhook sends is its manager's call alone (the server refuses anyone else).
-  const webhookLocked = !!use && !use.isManager
-  const manager = use?.managedBy?.name ?? use?.madeBy.name
   const forName =
     manageable.find((o) => o.slug === forOrg)?.displayName ??
     (use?.org?.slug === forOrg ? use.org.name : forOrg)
-  // Who it's for is its manager's call, and a use for nobody is its maker's own.
-  const forLocked = !!use && !use.isManager
-  const offerJustYou = !use || !use.org || (!!use.isManager && !use.managedBy)
+  // A use for nobody is its maker's own: only they make an org's use theirs.
+  const offerJustYou = !use || !use.org || !!use.madeByYou
+  // An org's use lists public collections and the org's own, never another org's private one.
+  const barred = forOrg
+    ? collections.filter((c) => !c.public && c.key.split('/')[0] !== forOrg)
+    : []
+  const handingOn = !!use && (use.org?.slug ?? '') !== forOrg
 
   if (secret)
     return (
       <div className="flex flex-col gap-4">
-        <Alert variant="success">Saved. Its webhook is set up.</Alert>
+        <Alert variant="success">
+          {use ? 'Saved. Its webhook has a new secret.' : 'Saved. Its webhook is set up.'}
+        </Alert>
         {secret.imageError && <Alert variant="error">{secret.imageError}</Alert>}
         <div>
           <p className="mb-1.5 text-sm font-medium">Webhook secret</p>
@@ -335,16 +338,15 @@ export default function UseForm({
         label="For"
         htmlFor="use-for"
         hint={
-          forLocked
-            ? `Only its manager, ${manager}, can change who it's for.`
-            : "Made for an organization, its admins can edit it too, and its members see it when it's private."
+          handingOn
+            ? 'Changing this hands it on: the new owner must be able to read every collection it lists, and its webhook gets a new secret.'
+            : "An organization's use acts as the organization: its admins edit it, its members see it when it's private, and it lists public collections and the organization's own."
         }
       >
         <select
           id="use-for"
           value={forOrg}
           onChange={(e) => setForOrg(e.target.value)}
-          disabled={forLocked}
           className="border-rule bg-parchment rounded-control w-full border px-3 py-2 text-sm"
         >
           {offerJustYou && <option value="">Just you</option>}
@@ -410,8 +412,16 @@ export default function UseForm({
         )}
         {unseen > 0 && (
           <p className="text-ink-muted mb-3 text-xs">
-            And {unseen === 1 ? 'a private collection' : `${unseen} private collections`} you can't
-            see, kept as {unseen === 1 ? 'it is' : 'they are'}.
+            And {unseen === 1 ? 'a private collection' : `${unseen} private collections`} it can no
+            longer read, removed when you save.
+          </p>
+        )}
+        {barred.length > 0 && (
+          <p className="mb-3 text-xs text-red-700" role="alert">
+            {barred.map((c) => c.key).join(', ')} {barred.length === 1 ? 'is' : 'are'} private to
+            another organization: a use for {forName} can't list{' '}
+            {barred.length === 1 ? 'it' : 'them'}. Remove {barred.length === 1 ? 'it' : 'them'}, or
+            make the use yours.
           </p>
         )}
         <div className="flex gap-2">
@@ -464,14 +474,13 @@ export default function UseForm({
           aria-label="Webhook URL"
           value={webhookUrl}
           maxLength={500}
-          readOnly={webhookLocked}
           onChange={(e) => setWebhookUrl(e.target.value)}
           placeholder="https://"
         />
         <p className="text-ink-muted mt-1 text-xs">
-          {webhookLocked
-            ? `Only its manager, ${manager}, can change where it sends: its deliveries carry news of the private collections they can read. You can turn deliveries off.`
-            : 'Optional. One URL for all its collections, sent a signed POST when one publishes a version of a kind checked above (major: schemas, minor: records, patch: metadata), including versions your own tool pushed. Private collections only while you can read them.'}
+          Optional. One URL for all its collections, sent a signed POST when one publishes a version
+          of a kind checked above (major: schemas, minor: records, patch: metadata), including
+          versions your own tool pushed. Private collections only while its owner can read them.
         </p>
         {flagsVisible && use?.webhook && (
           <label className="mt-2 flex items-center gap-2 text-sm">

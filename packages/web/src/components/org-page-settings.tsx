@@ -59,6 +59,8 @@ export default function OrgPageSettings({
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  /** The Save button's result, shown beside it. */
+  const [saved, setSaved] = useState<{ ok: boolean; text: string } | null>(null)
 
   const byId = new Map(collections.map((c) => [c.id, c]))
   const unpinned = collections.filter((c) => !pinned.includes(c.id))
@@ -70,7 +72,7 @@ export default function OrgPageSettings({
   async function save(e: FormEvent) {
     e.preventDefault()
     setSaving(true)
-    setMessage(null)
+    setSaved(null)
     try {
       const res = await fetch(`/api/accounts/${owner}`, {
         method: 'PATCH',
@@ -79,7 +81,7 @@ export default function OrgPageSettings({
         body: JSON.stringify({ coverColor, coverTint, pinned, provenanceNote: note }),
       })
       let body = await res.json().catch(() => ({}))
-      if (!res.ok) return setMessage({ ok: false, text: body.error ?? 'Save failed.' })
+      if (!res.ok) return setSaved({ ok: false, text: body.error ?? 'Save failed.' })
       if (usePins.join() !== savedUsePins.join()) {
         const pins = await fetch(`/api/accounts/${owner}/pinned-uses`, {
           method: 'PUT',
@@ -89,10 +91,10 @@ export default function OrgPageSettings({
         })
         body = await pins.json().catch(() => ({}))
         if (!pins.ok)
-          return setMessage({ ok: false, text: body.error ?? 'The pinned uses were not saved.' })
+          return setSaved({ ok: false, text: body.error ?? 'The pinned uses were not saved.' })
         setSavedUsePins(usePins)
       }
-      setMessage({ ok: true, text: 'Page settings saved.' })
+      setSaved({ ok: true, text: 'Page settings saved.' })
     } finally {
       setSaving(false)
     }
@@ -353,6 +355,7 @@ export default function OrgPageSettings({
         </p>
       </div>
 
+      {saved && <Alert variant={saved.ok ? 'success' : 'error'}>{saved.text}</Alert>}
       <Button type="submit" disabled={saving}>
         {saving ? 'Saving…' : 'Save page settings'}
       </Button>

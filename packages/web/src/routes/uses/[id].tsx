@@ -6,7 +6,6 @@ import StarButton from '~/components/StarButton'
 import { Alert, Button } from '~/components/ui'
 import { linkLabel, MadeBy, PrivatePill, UseImage, type UseView } from '~/components/uses'
 import UseWebhookPanel from '~/components/UseWebhookPanel'
-import { useAppContext } from '~/lib/app-context'
 import { formatDate } from '~/lib/format'
 
 const DECLARED_IN = {
@@ -20,11 +19,6 @@ export default function UsePage() {
   const { use } = useLoaderData() as { use: UseView }
   const [error, setError] = useState<string | null>(null)
   const revalidator = useRevalidator()
-  const { currentUser } = useAppContext()
-  const isOrgAdmin = !!currentUser?.orgs?.some(
-    (o: { slug: string; role: string }) =>
-      o.slug === use.org?.slug && (o.role === 'owner' || o.role === 'admin'),
-  )
 
   async function setHidden(org: string, hide: boolean) {
     setError(null)
@@ -35,17 +29,6 @@ export default function UsePage() {
     if (!res.ok) {
       const b = await res.json().catch(() => ({}))
       setError(b.error ?? 'Could not change it')
-      return
-    }
-    void revalidator.revalidate()
-  }
-
-  async function claim() {
-    setError(null)
-    const res = await fetch(`/api/uses/${use.id}/claim`, { method: 'POST', credentials: 'include' })
-    if (!res.ok) {
-      const b = await res.json().catch(() => ({}))
-      setError(b.error ?? 'Could not take it over')
       return
     }
     void revalidator.revalidate()
@@ -103,23 +86,6 @@ export default function UsePage() {
             {error}
           </Alert>
         )}
-        {use.needsClaim && (
-          <Alert className="mt-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span>
-                Its maker is no longer a member of {use.org?.name}. Until an admin takes it over, it
-                follows their access: it is listed under, and gets webhooks for, only the
-                collections they can still read.
-              </span>
-              {isOrgAdmin && (
-                <Button size="sm" variant="secondary" onClick={() => void claim()}>
-                  Take over
-                </Button>
-              )}
-            </div>
-          </Alert>
-        )}
-
         {use.hiddenBy && use.hiddenBy.length > 0 && (
           <Alert className="mt-4">
             {use.hiddenBy.map((o) => o.name).join(', ')} hid it from{' '}
@@ -142,17 +108,6 @@ export default function UsePage() {
               <dt className="text-ink-muted">For</dt>
               <dd>
                 <MadeBy use={use} />
-              </dd>
-            </>
-          )}
-          {use.managedBy && (
-            <>
-              <dt className="text-ink-muted">Managed by</dt>
-              <dd>
-                {use.managedBy.name}
-                {use.takenOverAt && (
-                  <span className="text-ink-muted"> since {formatDate(use.takenOverAt)}</span>
-                )}
               </dd>
             </>
           )}
@@ -220,9 +175,7 @@ export default function UsePage() {
           </section>
         )}
 
-        {use.canManage && use.webhook && (
-          <UseWebhookPanel useId={use.id} webhook={use.webhook} isManager={!!use.isManager} />
-        )}
+        {use.canManage && use.webhook && <UseWebhookPanel useId={use.id} webhook={use.webhook} />}
       </div>
     </BaseLayout>
   )

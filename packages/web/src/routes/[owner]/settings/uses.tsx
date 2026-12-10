@@ -32,11 +32,11 @@ export default function OurUses() {
         </nav>
       }
       title="Our uses"
-      description="What was declared for the organization. Its admins can edit each one, and take over one whose maker has left."
+      description="The organization's own uses. They act as the organization, and its owners and admins edit each one."
       groups={orgSettingsRail(owner!)}
     >
       {isAdmin ? (
-        <UsesSettingsList uses={uses} newTo={`/uses/new?for=${owner}`} showFor={false} claimable />
+        <UsesSettingsList uses={uses} newTo={`/uses/new?for=${owner}`} showFor={false} />
       ) : (
         <p className="text-ink-muted text-sm">Only organization owners and admins can see this.</p>
       )}

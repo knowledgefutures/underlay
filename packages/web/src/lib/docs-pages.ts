@@ -90,7 +90,7 @@ export const docSections: { section: string; pages: DocPage[] }[] = [
         blurb: 'List what you built under its collections, and get a webhook on new versions',
         headings: [
           'What a use holds',
-          'Who sees it',
+          'Who owns it',
           'Declare one',
           'Which keys can declare',
           'Webhooks',

@@ -1,8 +1,6 @@
 /**
  * A use's webhook, on its page, for those who manage it: where it goes, whether it's on,
- * the latest deliveries (each retryable), a test ping, and, for its manager, a new secret,
- * shown once. Org admins who aren't its manager see a private collection's deliveries
- * unnamed, and can't rotate the secret (the server refuses).
+ * the latest deliveries (each retryable), a test ping, and a new secret, shown once.
  */
 import { useCallback, useEffect, useState } from 'react'
 
@@ -15,11 +13,9 @@ import { formatDateTime } from '~/lib/format'
 export default function UseWebhookPanel({
   useId,
   webhook,
-  isManager,
 }: {
   useId: string
   webhook: UseWebhook
-  isManager: boolean
 }) {
   const [deliveries, setDeliveries] = useState<Delivery[] | null>(null)
   const [secret, setSecret] = useState<string | null>(null)
@@ -68,18 +64,16 @@ export default function UseWebhookPanel({
         >
           Send a test
         </Button>
-        {isManager && (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={async () => {
-              const b = await post('webhook/secret')
-              if (b?.webhookSecret) setSecret(b.webhookSecret)
-            }}
-          >
-            New secret
-          </Button>
-        )}
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={async () => {
+            const b = await post('webhook/secret')
+            if (b?.webhookSecret) setSecret(b.webhookSecret)
+          }}
+        >
+          New secret
+        </Button>
       </div>
       {message && (
         <Alert variant={message.ok ? 'success' : 'error'} className="mt-3">
