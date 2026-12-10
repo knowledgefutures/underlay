@@ -4,9 +4,10 @@ import BaseLayout from '~/components/BaseLayout'
 import UseForm, { type PickedCollection } from '~/components/UseForm'
 
 export default function NewUsePage() {
-  const { collections, forOrg } = useLoaderData() as {
+  const { collections, forOrg, offered } = useLoaderData() as {
     collections: PickedCollection[]
     forOrg: string | null
+    offered: NonNullable<React.ComponentProps<typeof UseForm>['offered']> | null
   }
   return (
     <BaseLayout>
@@ -16,7 +17,7 @@ export default function NewUsePage() {
           Something built using Underlay collections: a site, a tool, a book or paper, or a script.
           It's listed under Used by on each collection it uses.
         </p>
-        <UseForm initialCollections={collections} initialFor={forOrg} />
+        <UseForm initialCollections={collections} initialFor={forOrg} offered={offered} />
       </div>
     </BaseLayout>
   )

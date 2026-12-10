@@ -50,6 +50,7 @@ export default function UseForm({
   initialCollections,
   unseen = 0,
   initialFor,
+  offered = null,
 }: {
   /** The use being edited; absent to declare a new one. */
   use?: UseView
@@ -58,6 +59,11 @@ export default function UseForm({
   unseen?: number
   /** The org slug the For field starts on. */
   initialFor?: string | null
+  /**
+   * An org's collections to pick from as a checklist (`?from=<org>`, the org page's
+   * Declare new use): ticking one adds it.
+   */
+  offered?: { org: { slug: string; name: string }; collections: PickedCollection[] } | null
 }) {
   const navigate = useNavigate()
   const { currentUser } = useAppContext()
@@ -199,6 +205,28 @@ export default function UseForm({
   }
 
   const flagsVisible = !!webhookUrl.trim()
+  // Collections picked from the offered checklist show there; the rest in the list below.
+  const offeredKeys = new Set(offered?.collections.map((c) => c.key) ?? [])
+  const others = collections.filter((c) => !offeredKeys.has(c.key))
+  const notifyFlags = (c: PickedCollection) => (
+    <span className="text-ink-muted flex items-center gap-2.5 text-xs">
+      Notify on
+      {BUMPS.map((b) => (
+        <label key={b} className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={c[b]}
+            onChange={(e) =>
+              setCollections((cs) =>
+                cs.map((x) => (x.key === c.key ? { ...x, [b]: e.target.checked } : x)),
+              )
+            }
+          />
+          {b}
+        </label>
+      ))}
+    </span>
+  )
   const forName =
     manageable.find((o) => o.slug === forOrg)?.displayName ??
     (use?.org?.slug === forOrg ? use.org.name : forOrg)
@@ -363,9 +391,43 @@ export default function UseForm({
 
       <div>
         <p className="text-ink mb-1.5 text-sm font-medium">Collections it uses</p>
-        {collections.length > 0 && (
+        {offered && offered.collections.length > 0 && (
+          <fieldset className="mb-3">
+            <legend className="text-ink-muted mb-1.5 text-xs">{offered.org.name}</legend>
+            <ul className="border-rule rounded-surface border">
+              {offered.collections.map((o) => {
+                const picked = collections.find((c) => c.key === o.key)
+                return (
+                  <li
+                    key={o.key}
+                    className="border-rule flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2 last:border-b-0"
+                  >
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={!!picked}
+                        onChange={(e) =>
+                          setCollections((cs) =>
+                            e.target.checked ? [...cs, o] : cs.filter((x) => x.key !== o.key),
+                          )
+                        }
+                      />
+                      <span className="min-w-0 truncate">
+                        {o.name ?? o.key.split('/')[1]}{' '}
+                        <span className="text-ink-muted font-mono text-xs">{o.key}</span>{' '}
+                        {!o.public && <PrivatePill />}
+                      </span>
+                    </label>
+                    {flagsVisible && picked && notifyFlags(picked)}
+                  </li>
+                )
+              })}
+            </ul>
+          </fieldset>
+        )}
+        {others.length > 0 && (
           <ul className="border-rule rounded-surface mb-3 border">
-            {collections.map((c) => (
+            {others.map((c) => (
               <li
                 key={c.key}
                 className="border-rule flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2 last:border-b-0"
@@ -377,27 +439,7 @@ export default function UseForm({
                   )}{' '}
                   {!c.public && <PrivatePill />}
                 </span>
-                {flagsVisible && (
-                  <span className="text-ink-muted flex items-center gap-2.5 text-xs">
-                    Notify on
-                    {BUMPS.map((b) => (
-                      <label key={b} className="flex items-center gap-1">
-                        <input
-                          type="checkbox"
-                          checked={c[b]}
-                          onChange={(e) =>
-                            setCollections((cs) =>
-                              cs.map((x) =>
-                                x.key === c.key ? { ...x, [b]: e.target.checked } : x,
-                              ),
-                            )
-                          }
-                        />
-                        {b}
-                      </label>
-                    ))}
-                  </span>
-                )}
+                {flagsVisible && notifyFlags(c)}
                 <Button
                   size="sm"
                   variant="ghost"

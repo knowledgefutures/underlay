@@ -464,6 +464,21 @@ try {
       has: ['/uses/new?collection=org%2Fauthors'],
       user: 'u1',
     },
+    // The org page's Declare new use offers its collections to tick.
+    { path: '/org', status: 200, has: ['/uses/new?from=org'], user: 'u1' },
+    {
+      path: '/uses/new?from=org',
+      status: 200,
+      has: ['Declare new use', 'type="checkbox"', 'org/authors', 'org/secret'],
+      user: 'u1',
+    },
+    {
+      path: '/uses/new?from=org',
+      status: 200,
+      has: ['org/authors'],
+      lacks: ['org/secret'],
+      user: 'steward',
+    },
     {
       path: '/starred',
       status: 200,

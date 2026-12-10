@@ -782,7 +782,8 @@ export function UseThisData({
   origin: string
 }) {
   const { currentUser } = useAppContext()
-  const declare = signedInHref('/uses/new', !!currentUser)
+  // The form offers this org's collections to tick.
+  const declare = signedInHref(`/uses/new?from=${encodeURIComponent(owner)}`, !!currentUser)
   return (
     <section>
       <SideHeading id="use">Use this data</SideHeading>
