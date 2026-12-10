@@ -101,16 +101,11 @@ export default function UsePage() {
         )}
 
         <dl className="border-rule mt-8 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-3 border-t pt-6 text-sm">
-          <dt className="text-ink-muted">Made by</dt>
-          <dd>{use.madeBy.name}</dd>
-          {use.org && (
-            <>
-              <dt className="text-ink-muted">For</dt>
-              <dd>
-                <MadeBy use={use} />
-              </dd>
-            </>
-          )}
+          {/* One owner: the org it belongs to, or the person. */}
+          <dt className="text-ink-muted">Owner</dt>
+          <dd>
+            <MadeBy use={use} />
+          </dd>
           <dt className="text-ink-muted">Uses</dt>
           <dd>
             <ul className="flex flex-col gap-1">
@@ -143,6 +138,8 @@ export default function UsePage() {
           <dt className="text-ink-muted">Declared</dt>
           <dd>
             {DECLARED_IN[use.declaredIn]}, {formatDate(use.createdAt)}
+            {/* Who declared an org's use, for those who manage it; to others it's the org's. */}
+            {use.org && use.canManage && `, by ${use.madeBy.name}`}
           </dd>
         </dl>
 

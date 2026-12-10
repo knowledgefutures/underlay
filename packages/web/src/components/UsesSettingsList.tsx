@@ -48,8 +48,8 @@ export default function UsesSettingsList({
                 </div>
                 <p className="text-ink-muted truncate text-xs">
                   {u.link && <span className="font-mono">{linkLabel(u.link)} · </span>}
-                  {showFor && (u.org ? `For ${u.org.name} · ` : '')}
-                  {!showFor && `By ${u.madeBy.name} · `}
+                  {showFor && (u.org ? `${u.org.name} · ` : '')}
+                  {!showFor && `Declared by ${u.madeBy.name} · `}
                   <UsesLine use={u} />
                 </p>
               </div>

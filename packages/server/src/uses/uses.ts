@@ -9,8 +9,8 @@
  *   and the private ones they can read, and stops listing (and getting webhooks for) one
  *   when their access ends. Only they see it when private, and manage it.
  *
- * `madeBy` is always who declared it, shown as "Made by". Listing a collection grants
- * nothing. A collection a use lists shows by name only to those who can read it; to anyone
+ * `madeBy` is always who declared it; pages show the owner, and an org's managers also see
+ * who declared it. Listing a collection grants nothing. A collection a use lists shows by name only to those who can read it; to anyone
  * else it is "a private collection".
  *
  * Everything here is per viewer, so nothing is cached.

@@ -89,7 +89,7 @@ export default function DocsUses() {
           organization&rsquo;s members.
         </li>
         <li>
-          <strong>For</strong>: its owner, you or an organization you own or administer (below).
+          <strong>Owner</strong>: you, or an organization you own or administer (below).
         </li>
         <li>
           <strong>Collections it uses</strong>: 1 to 50, each one its owner can read, public or

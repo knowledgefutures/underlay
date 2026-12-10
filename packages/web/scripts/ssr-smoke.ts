@@ -425,7 +425,15 @@ try {
       user: 'u1',
     },
     { path: `/uses/${toolId}`, status: 404 },
-    { path: `/uses/${toolId}`, status: 200, has: ['Review Tool', 'Private'], user: 'u2' },
+    // One owner line: the org; who declared it shows only to those who manage it.
+    {
+      path: `/uses/${toolId}`,
+      status: 200,
+      has: ['Review Tool', 'Private', '>Owner<', 'Smoke Org'],
+      lacks: ['>Made by<', '>For<', ', by Ada'],
+      user: 'u2',
+    },
+    { path: `/uses/${toolId}`, status: 200, has: [', by Ada'], user: 'u1' },
     {
       path: '/uses/new?collection=org/authors',
       status: 200,

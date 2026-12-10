@@ -335,7 +335,7 @@ export default function UseForm({
       </fieldset>
 
       <Field
-        label="For"
+        label="Owner"
         htmlFor="use-for"
         hint={
           handingOn
@@ -349,7 +349,7 @@ export default function UseForm({
           onChange={(e) => setForOrg(e.target.value)}
           className="border-rule bg-parchment rounded-control w-full border px-3 py-2 text-sm"
         >
-          {offerJustYou && <option value="">Just you</option>}
+          {offerJustYou && <option value="">You</option>}
           {use?.org && !manageable.some((o) => o.slug === use.org!.slug) && (
             <option value={use.org.slug}>{use.org.name}</option>
           )}
