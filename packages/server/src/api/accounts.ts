@@ -150,12 +150,12 @@ export function accountRoutes() {
     const gone = await db
       .select({ id: schema.uses.id })
       .from(schema.uses)
-      .where(and(eq(schema.uses.managedBy, userId), isNull(schema.uses.organizationId)))
+      .where(and(eq(schema.uses.madeBy, userId), isNull(schema.uses.organizationId)))
     await db.batch([
       db.delete(schema.apikey).where(eq(schema.apikey.referenceId, userId)),
       db
         .delete(schema.uses)
-        .where(and(eq(schema.uses.managedBy, userId), isNull(schema.uses.organizationId))),
+        .where(and(eq(schema.uses.madeBy, userId), isNull(schema.uses.organizationId))),
       db.delete(schema.user).where(eq(schema.user.id, userId)),
     ])
     await forgetUses(

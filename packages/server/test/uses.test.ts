@@ -125,9 +125,10 @@ describe('uses', () => {
     expect(res.status).toBe(201)
     const anon = await json(await h.request('/api/accounts/org/used-by'))
     expect(anon.uses).toHaveLength(1)
+    // The named ones first, the private one after, so its place says nothing about its name.
     expect(anon.uses[0].collections).toEqual([
-      { owner: null, slug: null, name: null, public: false },
       { owner: 'org', slug: 'pub', name: 'pub', public: true },
+      { owner: null, slug: null, name: null, public: false },
     ])
     const member = await json(await h.request('/api/accounts/org/used-by', { user: 'u1' }))
     expect(member.uses[0].collections.map((c: any) => c.slug)).toEqual(['priv', 'pub'])
@@ -245,7 +246,7 @@ describe('uses', () => {
     ).toBe(403)
   })
 
-  it('lets the manager and the org admins edit it, and nobody else', async () => {
+  it("lets the org's owners and admins edit its use, and nobody else", async () => {
     const { h, db, declare } = await world()
     // u2 makes one for their org; u3 is a member there, not an admin.
     await db.update(schema.member).set({ role: 'admin' }).where(eq(schema.member.userId, 'u3'))
@@ -255,12 +256,13 @@ describe('uses', () => {
     await db.update(schema.member).set({ role: 'member' }).where(eq(schema.member.userId, 'u3'))
     const patch = (user: string, body: Record<string, unknown>) =>
       h.request(`/api/uses/${ours.id}`, { method: 'PATCH', user, json: body })
-    // Its maker, a member still, manages it; the org's owner does too; others can't.
-    expect((await patch('u3', { name: 'Shoreline Atlas' })).status).toBe(200)
+    // The org's owner manages it; its maker, now a plain member, and others can't.
+    expect((await patch('u2', { name: 'Shoreline Atlas' })).status).toBe(200)
     expect((await patch('u2', { description: 'A map' })).status).toBe(200)
+    expect((await patch('u3', { name: 'Mine now' })).status).toBe(403)
     expect((await patch('u4', { name: 'Mine now' })).status).toBe(403)
     expect((await patch('u1', { name: 'Mine now' })).status).toBe(403)
-    // Only its maker may take it out of the org.
+    // Only the person who declared it may make it theirs alone.
     expect((await patch('u2', { org: null })).status).toBe(403)
     const got = await json(await h.request(`/api/uses/${ours.id}`))
     expect(got).toMatchObject({ name: 'Shoreline Atlas', description: 'A map' })
@@ -289,7 +291,7 @@ describe('uses', () => {
     expect((await h.request(`/api/uses/${ours.id}`)).status).toBe(404)
   })
 
-  it("drops a use from a private collection's Used by when its manager loses access", async () => {
+  it("drops a person's use from a private collection's Used by when they lose access", async () => {
     const { h, db, declare } = await world()
     await db.insert(schema.member).values({ organizationId: 'org1', userId: 'u4', role: 'member' })
     await declare('u4', { name: 'Script', collections: ['org/priv', 'org/pub'] })
@@ -302,56 +304,42 @@ describe('uses', () => {
     expect(await names('/api/collections/org/pub/used-by')).toEqual(['Script'])
   })
 
-  it("keeps collections an editor can't read when they change the list", async () => {
+  it('lets a person drop a collection they can no longer read', async () => {
     const { h, db, declare } = await world()
-    // A use for `other`, made by u1 (in both orgs), listing org's private collection; u4,
-    // an admin of `other` only, edits it.
-    await db.insert(schema.member).values({ organizationId: 'org2', userId: 'u1', role: 'member' })
+    await db.insert(schema.member).values({ organizationId: 'org1', userId: 'u4', role: 'member' })
     const use = await json(
-      await declare('u2', {
-        name: 'Bridge',
-        org: 'other',
-        collections: ['other/theirs', { collection: 'org/pub', major: true }],
-      }),
+      await declare('u4', { name: 'Script', collections: ['org/priv', 'org/pub'] }),
     )
-    await db.insert(schema.member).values({ organizationId: 'org2', userId: 'u4', role: 'admin' })
-    await db
-      .update(schema.uses)
-      .set({ managedBy: 'u1', madeBy: 'u1' })
-      .where(eq(schema.uses.id, use.id))
-    let res = await h.request(`/api/uses/${use.id}`, {
-      method: 'PATCH',
-      user: 'u1',
-      json: { collections: ['org/priv', 'other/theirs', { collection: 'org/pub', major: true }] },
-    })
-    expect(res.status).toBe(200)
-    // u4 (an admin of other, not of org) sees org/priv as private, and edits the list.
-    res = await h.request(`/api/uses/${use.id}`, {
+    await db.delete(schema.member).where(eq(schema.member.userId, 'u4'))
+    // Its page shows the lost one as private, last; sending the list without it drops it.
+    const page = await json(await h.request(`/api/uses/${use.id}`, { user: 'u4' }))
+    expect(page.collections.map((c: any) => c.slug)).toEqual(['pub', null])
+    const res = await h.request(`/api/uses/${use.id}`, {
       method: 'PATCH',
       user: 'u4',
-      json: { collections: ['other/theirs'] },
+      json: { collections: ['org/pub'] },
     })
     expect(res.status).toBe(200)
-    const after = await json(await h.request(`/api/uses/${use.id}`, { user: 'u1' }))
-    expect(after.collections.map((c: any) => c.slug)).toEqual(['priv', 'theirs'])
+    expect((await json(res)).collections.map((c: any) => c.slug)).toEqual(['pub'])
   })
 
-  it("doesn't let an org admin move a member's use to another org", async () => {
+  it("counts what a collection's Used by lists, for every viewer", async () => {
     const { h, db, declare } = await world()
-    // u2 owns other and is an admin of org; u1 owns org and is an admin of other.
-    await db.insert(schema.member).values([
-      { organizationId: 'org1', userId: 'u2', role: 'admin' },
-      { organizationId: 'org2', userId: 'u1', role: 'admin' },
-    ])
-    const use = await json(
-      await declare('u2', { name: 'Tool', org: 'org', collections: ['org/pub'] }),
-    )
-    const move = (user: string, org: string | null) =>
-      h.request(`/api/uses/${use.id}`, { method: 'PATCH', user, json: { org } })
-    expect((await move('u1', 'other')).status).toBe(403)
-    expect((await move('u1', null)).status).toBe(403)
-    expect((await move('u2', 'other')).status).toBe(200)
-    expect((await move('u2', null)).status).toBe(200)
+    await db.insert(schema.member).values({ organizationId: 'org1', userId: 'u3', role: 'member' })
+    const theirs = await json(await declare('u4', { name: 'Theirs', collections: ['org/pub'] }))
+    await declare('u4', { name: 'Theirs, private', public: false, collections: ['org/pub'] })
+    await declare('u1', { name: 'Ours', org: 'org', public: false, collections: ['org/priv'] })
+    await declare('u1', { name: 'Mine', collections: ['org/priv', 'org/pub'] })
+    await declare('u2', { name: 'Elsewhere', org: 'other', collections: ['org/pub'] })
+    await h.request(`/api/accounts/org/hidden-uses/${theirs.id}`, { method: 'PUT', user: 'u1' })
+    for (const user of [undefined, 'u1', 'u2', 'u3', 'u4'])
+      for (const slug of ['pub', 'priv']) {
+        const opts = user ? { user } : {}
+        const list = await h.request(`/api/collections/org/${slug}/used-by`, opts)
+        if (list.status === 404) continue
+        const count = (await json(await h.request(`/api/collections/org/${slug}`, opts))).usedBy
+        expect([user, slug, count]).toEqual([user, slug, (await json(list)).uses.length])
+      }
   })
 
   it('caps how many uses one person declares', async () => {
@@ -361,7 +349,6 @@ describe('uses', () => {
         [0, 1, 2, 3, 4].map((j) => ({
           id: `cap-${i + j}`,
           madeBy: 'u4',
-          managedBy: 'u4',
           name: `Use ${i + j}`,
         })),
       )

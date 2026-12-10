@@ -1,19 +1,21 @@
 /**
- * Uses (planning: used-by.md): what a person declared they built using collections, and
- * who may see and manage it. Owned like an API key:
+ * Uses (planning: used-by.md): what people built using collections, and who may see and
+ * manage each one. A use has one owner, and acts with that owner's access:
  *
- * - Made by a person, always (`madeBy`), and optionally for an org (`organizationId`).
- * - It follows its manager's access (`managedBy`: its maker, until an org admin takes it
- *   over). A use is listed under a collection only while its manager can read that
- *   collection, and its webhooks for a private collection stop when that access ends.
- *   Listing a collection grants nothing.
- * - A private use shows only to its maker, or, made for an org, to that org's members.
- * - A collection a use lists shows only to those who can read it; to anyone else it is
- *   "a private collection".
+ * - **An org's use** (`organizationId` set) acts as the org: it lists public collections and
+ *   the org's own, private ones too, never another org's private collection, whoever
+ *   declared it. Its owners and admins manage it, alike; its members see it when private.
+ * - **A person's use** (no org) acts as its maker (`madeBy`): it lists public collections
+ *   and the private ones they can read, and stops listing (and getting webhooks for) one
+ *   when their access ends. Only they see it when private, and manage it.
+ *
+ * `madeBy` is always who declared it, shown as "Made by". Listing a collection grants
+ * nothing. A collection a use lists shows by name only to those who can read it; to anyone
+ * else it is "a private collection".
  *
  * Everything here is per viewer, so nothing is cached.
  */
-import { and, eq, inArray, isNull, or } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 
 import type { Principal } from '../api/access.js'
 import { capRole, reachesOrg } from '../api/access.js'
@@ -68,7 +70,7 @@ export async function viewerOf(db: Db, p: Principal | null): Promise<Viewer> {
   return { userId: p.userId, roles }
 }
 
-/** The roles of several people at once, for checking what each use's manager can read. */
+/** The org roles of several people at once. */
 export async function rolesOf(
   db: Db,
   userIds: string[],
@@ -95,6 +97,39 @@ const isAdminRole = (role: string | undefined) => role === 'owner' || role === '
 export const canReadCollection = (roles: Map<string, string>, c: Collection) =>
   !c.deletedAt && (c.public || roles.has(c.organizationId))
 
+// --- The owner's access -----------------------------------------------------------------
+
+/** What a use's owner can do with a collection: read it, and whether it's one of theirs. */
+export interface OwnerAccess {
+  /** The owner can read it, so the use may list it and get its webhooks. */
+  reads: (u: Use, c: Collection) => boolean
+  /** The owner is a member of its org, so sees its full counts, not only the public ones. */
+  member: (u: Use, c: Collection) => boolean
+}
+
+/**
+ * The access of these uses' owners: an org's use acts as the org (public collections and its
+ * own), a person's as its maker. Loads the makers' memberships for the personal ones.
+ */
+export async function ownerAccess(db: Db, uses: Use[]): Promise<OwnerAccess> {
+  const people = await rolesOf(
+    db,
+    uses.filter((u) => !u.organizationId).map((u) => u.madeBy),
+  )
+  const member = (u: Use, c: Collection) =>
+    u.organizationId
+      ? c.organizationId === u.organizationId
+      : !!people.get(u.madeBy)?.has(c.organizationId)
+  return { reads: (u, c) => !c.deletedAt && (c.public || member(u, c)), member }
+}
+
+/**
+ * Whether a use owned by `orgId` (null: by the person with `roles`) may list the collection.
+ * For declaring and changing a use, before the row exists.
+ */
+export const ownerCanList = (orgId: string | null, roles: Map<string, string>, c: Collection) =>
+  orgId ? !c.deletedAt && (c.public || c.organizationId === orgId) : canReadCollection(roles, c)
+
 /** Whether the viewer sees the use at all. */
 export function canSeeUse(v: Viewer, u: Use): boolean {
   if (u.public) return true
@@ -102,30 +137,11 @@ export function canSeeUse(v: Viewer, u: Use): boolean {
   return v.userId !== null && v.userId === u.madeBy
 }
 
-/**
- * Whether the viewer may edit or delete the use: its manager, and, for a use made for an
- * org, that org's owners and admins. A manager who has left the org it's for no longer
- * manages it: an admin takes it over (takeover.ts).
- */
+/** Whether the viewer may edit or delete the use: its org's owners and admins, or its maker. */
 export function canManageUse(v: Viewer, u: Use): boolean {
-  if (u.organizationId) {
-    const role = v.roles.get(u.organizationId)
-    if (isAdminRole(role)) return true
-    return v.userId === u.managedBy && role !== undefined
-  }
-  return v.userId !== null && v.userId === u.managedBy
+  if (u.organizationId) return isAdminRole(v.roles.get(u.organizationId))
+  return v.userId !== null && v.userId === u.madeBy
 }
-
-/**
- * Whether the viewer is the use's manager, the person whose access it follows. Only they set
- * where its webhook sends and see its secret: the deliveries carry news of every collection
- * the manager can read, which an org admin editing the use may not be able to.
- */
-export const isManager = (v: Viewer, u: Use) => v.userId !== null && v.userId === u.managedBy
-
-/** Whether a use made for an org has lost its manager (they left), so an admin should claim it. */
-export const needsClaim = (u: Use, managerRoles: Map<string, string> | undefined) =>
-  !!u.organizationId && !managerRoles?.has(u.organizationId)
 
 // --- The shape pages and the API show ----------------------------------------------------
 
@@ -149,7 +165,7 @@ export interface UseView {
   imageSource: 'upload' | 'link' | null
   public: boolean
   declaredIn: 'form' | 'cli' | 'meta'
-  /** The org it's made for, if any. */
+  /** The org that owns it, if any; otherwise its maker does. */
   org: {
     slug: string
     name: string
@@ -161,26 +177,20 @@ export interface UseView {
   collections: UseCollectionView[]
   createdAt: Date
   updatedAt: Date
-  /** The viewer may edit, delete and take it over. */
+  /** The viewer may edit and delete it. */
   canManage: boolean
-  /** The viewer is its manager: they alone set its webhook URL and secret. */
-  isManager?: boolean
-  /** Its maker left the org it's for: an admin should take it over (managers only). */
-  needsClaim?: boolean
-  /** Who manages it now, when that isn't its maker (managers only). */
-  managedBy?: { name: string } | null
-  takenOverAt?: Date | null
+  /** The viewer declared it (managers only): only its maker makes an org's use theirs. */
+  madeByYou?: boolean
   /** Orgs that hid it from their pages (managers only). */
   hiddenBy?: { slug: string; name: string }[]
   /** In an org's Used by list, for its members: the org hid it. */
   hidden?: boolean
-  /** Per collection notify flags show only to managers. */
 }
 
 /**
  * Uses as a viewer sees them: only those they may see, each with the collections it lists
- * (those the viewer can't read as "a private collection") and, for managers, the notify
- * flags and takeover state. Order follows `rows`.
+ * (those the viewer can't read as "a private collection", after the named ones) and, for
+ * those who manage it, the notify flags and which orgs hid it. Order follows `rows`.
  */
 export async function useViews(db: Db, viewer: Viewer, rows: Use[]): Promise<UseView[]> {
   const seen = rows.filter((u) => canSeeUse(viewer, u))
@@ -227,9 +237,8 @@ export async function useViews(db: Db, viewer: Viewer, rows: Use[]): Promise<Use
       .where(inArray(schema.organization.id, part)))
       orgs.set(o.id, o)
   }
-  const people = [...new Set(seen.flatMap((u) => [u.madeBy, u.managedBy]))]
   const names = new Map<string, string>()
-  for (const part of chunks(people)) {
+  for (const part of chunks([...new Set(seen.map((u) => u.madeBy))])) {
     for (const p of await db
       .select({ id: schema.user.id, name: schema.user.name })
       .from(schema.user)
@@ -251,24 +260,26 @@ export async function useViews(db: Db, viewer: Viewer, rows: Use[]): Promise<Use
       hiddenBy.set(h.useId, [...(hiddenBy.get(h.useId) ?? []), { slug: h.slug, name: h.name }])
     }
   }
-  const managerRoles = managed.length
-    ? await rolesOf(
-        db,
-        managed.map((u) => u.managedBy),
-      )
-    : new Map<string, Map<string, string>>()
 
   return seen.map((u) => {
     const manage = canManageUse(viewer, u)
-    const collections = links
-      .filter((l) => l.useId === u.id && !l.c.deletedAt)
-      .sort((a, b) => a.c.slug.localeCompare(b.c.slug))
-      .map((l): UseCollectionView => {
-        const flags = manage ? { major: l.major, minor: l.minor, patch: l.patch } : {}
-        return canReadCollection(viewer.roles, l.c)
-          ? { owner: l.o.slug, slug: l.c.slug, name: l.c.name, public: l.c.public, ...flags }
-          : { owner: null, slug: null, name: null, public: false }
-      })
+    const flags = (l: (typeof links)[number]) =>
+      manage ? { major: l.major, minor: l.minor, patch: l.patch } : {}
+    const mine = links.filter((l) => l.useId === u.id && !l.c.deletedAt)
+    // Named ones by name; those the viewer can't read after, so their place says nothing.
+    const named = mine
+      .filter((l) => canReadCollection(viewer.roles, l.c))
+      .sort((a, b) => `${a.o.slug}/${a.c.slug}`.localeCompare(`${b.o.slug}/${b.c.slug}`))
+      .map((l): UseCollectionView => ({
+        owner: l.o.slug,
+        slug: l.c.slug,
+        name: l.c.name,
+        public: l.c.public,
+        ...flags(l),
+      }))
+    const unnamed = mine
+      .filter((l) => !canReadCollection(viewer.roles, l.c))
+      .map((): UseCollectionView => ({ owner: null, slug: null, name: null, public: false }))
     const org = u.organizationId ? orgs.get(u.organizationId) : undefined
     return {
       id: u.id,
@@ -283,21 +294,12 @@ export async function useViews(db: Db, viewer: Viewer, rows: Use[]): Promise<Use
         ? { slug: org.slug, name: org.name, avatarUrl: org.avatarUrl, coverColor: org.coverColor }
         : null,
       madeBy: { name: names.get(u.madeBy) ?? 'A former member' },
-      collections,
+      collections: [...named, ...unnamed],
       createdAt: u.createdAt,
       updatedAt: u.updatedAt,
       canManage: manage,
       ...(manage
-        ? {
-            isManager: isManager(viewer, u),
-            needsClaim: needsClaim(u, managerRoles.get(u.managedBy)),
-            managedBy:
-              u.managedBy === u.madeBy
-                ? null
-                : { name: names.get(u.managedBy) ?? 'A former member' },
-            takenOverAt: u.takenOverAt,
-            hiddenBy: hiddenBy.get(u.id) ?? [],
-          }
+        ? { madeByYou: viewer.userId === u.madeBy, hiddenBy: hiddenBy.get(u.id) ?? [] }
         : {}),
     }
   })
@@ -323,7 +325,7 @@ export async function hiddenIn(db: Db, orgId: string): Promise<Set<string>> {
 
 /**
  * The uses listed under some of one org's collections, as the viewer may see them: each use
- * the viewer can see that lists at least one of `collections` its manager can read. A public
+ * the viewer can see that lists at least one of `collections` its owner can read. A public
  * use is listed whether or not the viewer can read the collection (private ones show as a
  * count; used-by.md, decided 2026-12-10). Third parties' uses the org hid are left out, except
  * for its members, who get them marked. Newest first.
@@ -349,18 +351,14 @@ async function usedByAmong(
     ),
     hiddenIn(db, orgId),
   ])
-  const pairs = parts.flat()
-  const visible = pairs.filter((p) => canSeeUse(viewer, p.u))
+  const visible = parts.flat().filter((p) => canSeeUse(viewer, p.u))
   if (visible.length === 0) return { uses: [], hidden: new Set() }
-  const managers = await rolesOf(
+  const owners = await ownerAccess(
     db,
-    visible.map((p) => p.u.managedBy),
+    visible.map((p) => p.u),
   )
   const out = new Map<string, Use>()
-  for (const p of visible) {
-    const c = byId.get(p.collectionId)!
-    if (canReadCollection(managers.get(p.u.managedBy) ?? new Map(), c)) out.set(p.u.id, p.u)
-  }
+  for (const p of visible) if (owners.reads(p.u, byId.get(p.collectionId)!)) out.set(p.u.id, p.u)
   const isHidden = (u: Use) => hides.has(u.id) && u.organizationId !== orgId
   const member = viewer.roles.has(orgId)
   const uses = [...out.values()]
@@ -374,15 +372,43 @@ export async function collectionUsedBy(db: Db, viewer: Viewer, c: Collection): P
   return usedByAmong(db, viewer, c.organizationId, [c])
 }
 
-/** How many uses its Used by tab lists, for the tab's count. */
+/**
+ * How many uses a collection's Used by tab lists for the viewer: the rules of
+ * `collectionUsedBy`, in one query, for the count every collection page shows.
+ */
 export async function collectionUsedByCount(db: Db, viewer: Viewer, c: Collection) {
-  return (await collectionUsedBy(db, viewer, c)).uses.length
+  if (c.deletedAt) return 0
+  const orgs = [...viewer.roles.keys()]
+  const inOrgs = (col: unknown) =>
+    orgs.length
+      ? sql`${col} in (${sql.join(
+          orgs.map((o) => sql`${o}`),
+          sql`, `,
+        )})`
+      : sql`0`
+  const u = schema.uses
+  // The viewer sees it: public, theirs, or their org's.
+  const sees = sql`(${u.public} = 1 or ${inOrgs(u.organizationId)} or (${u.organizationId} is null and ${u.madeBy} = ${viewer.userId ?? ''}))`
+  // Its owner reads the collection: it's public, the use is its org's, or its maker is a member.
+  const reads = c.public
+    ? sql`1`
+    : sql`(${u.organizationId} = ${c.organizationId} or (${u.organizationId} is null and exists (select 1 from ${schema.member} where ${schema.member.userId} = ${u.madeBy} and ${schema.member.organizationId} = ${c.organizationId})))`
+  // Hidden by the collection's org: left out, unless it's the org's own or the viewer a member.
+  const shown = viewer.roles.has(c.organizationId)
+    ? sql`1`
+    : sql`(${u.organizationId} is not null and ${u.organizationId} = ${c.organizationId} or not exists (select 1 from ${schema.useHides} where ${schema.useHides.organizationId} = ${c.organizationId} and ${schema.useHides.useId} = ${u.id}))`
+  const [row] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(schema.useCollections)
+    .innerJoin(u, eq(u.id, schema.useCollections.useId))
+    .where(and(eq(schema.useCollections.collectionId, c.id), sees, reads, shown))
+  return Number(row?.n ?? 0)
 }
 
 /**
  * Everything built using an org's collections, as the viewer may see it: the org's own
- * uses, other people's, and private ones for members. A use made for the org that lists
- * only other orgs' collections isn't here (it's in Our uses).
+ * uses, other people's, and private ones for members. An org's use that lists only other
+ * orgs' collections isn't here (it's in Our uses).
  */
 export async function orgUsedBy(db: Db, viewer: Viewer, orgId: string): Promise<UsedBy> {
   const cs = await db
@@ -409,8 +435,8 @@ export async function usedByViews(db: Db, viewer: Viewer, list: UsedBy): Promise
 
 /**
  * The orgs whose page a use shows on that the viewer can hide it from: those it lists a
- * collection of, that the viewer owns or administers, other than the org it's for. Each with
- * whether it is hidden there now.
+ * collection of, that the viewer owns or administers, other than the org that owns it. Each
+ * with whether it is hidden there now.
  */
 export async function hideableFrom(
   db: Db,
@@ -441,16 +467,13 @@ export async function hideableFrom(
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/** Uses a person made or manages (My uses), newest first. */
+/** The uses a person declared (My uses), theirs and their orgs', newest first. */
 export async function usesOfPerson(db: Db, userId: string): Promise<Use[]> {
-  const rows = await db
-    .select()
-    .from(schema.uses)
-    .where(or(eq(schema.uses.madeBy, userId), eq(schema.uses.managedBy, userId)))
+  const rows = await db.select().from(schema.uses).where(eq(schema.uses.madeBy, userId))
   return rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
 }
 
-/** Uses made for an org (Our uses), newest first. */
+/** An org's uses (Our uses), newest first. */
 export async function usesOfOrg(db: Db, orgId: string): Promise<Use[]> {
   const rows = await db.select().from(schema.uses).where(eq(schema.uses.organizationId, orgId))
   return rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())

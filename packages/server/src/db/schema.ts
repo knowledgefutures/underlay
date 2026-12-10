@@ -1151,22 +1151,17 @@ export const webhookDeliveries = sqliteTable(
 
 /**
  * A use: something built using Underlay collections (a site, a tool, a book, a script),
- * declared by a person and listed under the collections' Used by (used-by.md). Owned like an
- * API key: made by a person, optionally for an org, and acting with the access of its
- * manager, who is its maker until an org admin takes it over. No namespace, no storage.
+ * declared by a person and listed under the collections' Used by (used-by.md). Owned by an
+ * org, or else by the person who made it, and acting with that owner's access (uses/uses.ts).
+ * No namespace, no storage.
  */
 export const uses = sqliteTable(
   'uses',
   {
     id: id(),
-    /** Who declared it. Never changes. */
+    /** Who declared it; without an org, its owner. Changes only when they hand it on. */
     madeBy: text('made_by').notNull(),
-    /**
-     * Whose access it follows: what it may list and which webhooks it gets. Its maker, until
-     * the maker leaves the org it's for and an admin takes it over.
-     */
-    managedBy: text('managed_by').notNull(),
-    /** The org it's made for, if any; its admins manage it and its members see it. */
+    /** The org that owns it, if any: its admins manage it and its members see it. */
     organizationId: text('organization_id').references(() => organization.id, {
       onDelete: 'cascade',
     }),
@@ -1183,11 +1178,9 @@ export const uses = sqliteTable(
     declaredIn: text('declared_in', { enum: ['form', 'cli', 'meta'] })
       .notNull()
       .default('form'),
-    /** Set when an admin took it over from a maker who left the org. */
-    takenOverAt: ts('taken_over_at'),
     /**
      * One webhook for all its collections: sent when one publishes a version of a kind its
-     * use_collections row asked for, while the manager can read it (webhooks/uses.ts).
+     * use_collections row asked for, while its owner can read it (webhooks/uses.ts).
      */
     webhookUrl: text('webhook_url'),
     webhookSecret: text('webhook_secret'),
@@ -1198,11 +1191,7 @@ export const uses = sqliteTable(
       .notNull()
       .$defaultFn(() => new Date()),
   },
-  (t) => [
-    index('uses_made_by_idx').on(t.madeBy),
-    index('uses_managed_by_idx').on(t.managedBy),
-    index('uses_org_idx').on(t.organizationId),
-  ],
+  (t) => [index('uses_made_by_idx').on(t.madeBy), index('uses_org_idx').on(t.organizationId)],
 )
 
 /** The collections a use uses, and which kinds of their versions it wants webhooks for. */

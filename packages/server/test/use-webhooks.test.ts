@@ -224,70 +224,76 @@ describe('webhooks on uses', () => {
     expect(res.status).toBe(422)
   })
 
-  it("keeps a private collection's news from an org admin who can't read it", async () => {
+  it('sends the counts its owner sees, and nothing another org keeps private', async () => {
     const { h, db, push, sent } = await world()
-    // u1 (owner of org, admin of other) makes a use for other listing org's private `b`;
-    // u4 is an admin of other only.
-    await db.insert(schema.organization).values({ id: 'org2', name: 'Other', slug: 'other' })
-    await db.insert(schema.member).values([
-      { organizationId: 'org2', userId: 'u1', role: 'admin' },
-      { organizationId: 'org2', userId: 'u4', role: 'admin' },
-    ])
+    // u1's org use of org's `a` and `b`; u4's own use of the public `a`.
+    const mk = (user: string, body: Record<string, unknown>) =>
+      h.request('/api/uses', { method: 'POST', user, json: body }).then(json)
+    await mk('u1', {
+      name: 'Ours',
+      org: 'org',
+      collections: [
+        { collection: 'org/a', minor: true },
+        { collection: 'org/b', minor: true },
+      ],
+      webhookUrl: 'https://hooks.example.org/ours',
+    })
+    await mk('u4', {
+      name: 'Theirs',
+      collections: [{ collection: 'org/a', minor: true }],
+      webhookUrl: 'https://hooks.example.org/theirs',
+    })
+    await push('a', { schemas: { Author } })
+    await h.drain()
+    outboundCalls.length = 0
+    await push('a', { base: 'v1.0.0' })
+    // Say part of the version is withheld from the public (an older version's private set).
+    await db.update(schema.versions).set({ publicRecordCount: 0 })
+    await h.drain()
+    const counts = Object.fromEntries(
+      sent().map((s) => [s.body.use.name, s.body.version.recordCount]),
+    )
+    expect(counts).toEqual({ Ours: 2, Theirs: 0 })
+  })
+
+  it('limits test pings, and a Retry replaces a scheduled one', async () => {
+    const { h, push, sent } = await world()
     const use = await json(
       await h.request('/api/uses', {
         method: 'POST',
-        user: 'u1',
+        user: 'u4',
         json: {
-          name: 'Bridge',
-          org: 'other',
-          collections: [{ collection: 'org/b', major: true, minor: true, patch: true }],
-          webhookUrl: 'https://hooks.example.org/bridge',
+          name: 'Site',
+          collections: [{ collection: 'org/a', major: true, minor: true }],
+          webhookUrl: 'https://hooks.example.org/site',
         },
       }),
     )
-    await push('b', { schemas: { Author } })
+    const ping = () => h.request(`/api/uses/${use.id}/webhook/test`, { method: 'POST', user: 'u4' })
+    for (let i = 0; i < 10; i++) expect((await ping()).status).toBe(200)
+    expect((await ping()).status).toBe(429)
+
+    // A failed delivery has a retry scheduled; Retry sends it now, once, and the scheduled
+    // job then finds it delivered.
+    respondOutbound(() => new Response('no', { status: 503 }))
+    await push('a', { schemas: { Author } })
     await h.drain()
-
-    // The admin sees the delivery, unnamed.
-    const asAdmin = await json(await h.request(`/api/uses/${use.id}`, { user: 'u4' }))
-    expect(asAdmin).toMatchObject({ canManage: true, isManager: false })
-    const [d] = (await json(await h.request(`/api/uses/${use.id}/deliveries`, { user: 'u4' })))
-      .deliveries
-    expect(d).toMatchObject({ collection: null, private: true, semver: null })
-    const mine = (await json(await h.request(`/api/uses/${use.id}/deliveries`, { user: 'u1' })))
-      .deliveries[0]
-    expect(mine).toMatchObject({ collection: 'org/b', private: false, semver: 'v1.0.0' })
-
-    // They can't send it elsewhere or learn its secret.
-    let res = await h.request(`/api/uses/${use.id}`, {
-      method: 'PATCH',
-      user: 'u4',
-      json: { webhookUrl: 'https://evil.example.net/x' },
-    })
-    expect(res.status).toBe(403)
-    res = await h.request(`/api/uses/${use.id}/webhook/secret`, { method: 'POST', user: 'u4' })
-    expect(res.status).toBe(403)
-    // Sending the URL it already has (the form sends every field) is no change.
-    res = await h.request(`/api/uses/${use.id}`, {
-      method: 'PATCH',
-      user: 'u4',
-      json: { name: 'Bridge two', webhookUrl: 'https://hooks.example.org/bridge' },
-    })
-    expect(res.status).toBe(200)
-
-    // When the manager loses access, a retry isn't sent.
-    await db.delete(schema.member).where(eq(schema.member.organizationId, 'org1'))
+    const list = async () =>
+      (await json(await h.request(`/api/uses/${use.id}/deliveries`, { user: 'u4' }))).deliveries
+    const failed = (await list()).find((d: any) => d.event === 'version.created')
+    expect(failed).toMatchObject({ status: 'failed', attempts: 1 })
+    respondOutbound(() => new Response('ok'))
     outboundCalls.length = 0
-    await h.request(`/api/uses/${use.id}/deliveries/${d.id}/retry`, { method: 'POST', user: 'u4' })
+    expect(
+      (
+        await h.request(`/api/uses/${use.id}/deliveries/${failed.id}/retry`, {
+          method: 'POST',
+          user: 'u4',
+        })
+      ).status,
+    ).toBe(200)
+    await h.ports.db.update(schema.jobs).set({ runAt: new Date(0) })
     await h.drain()
-    expect(sent()).toEqual([])
-
-    // They may still pause or remove it.
-    res = await h.request(`/api/uses/${use.id}`, {
-      method: 'PATCH',
-      user: 'u4',
-      json: { webhookUrl: null },
-    })
-    expect(res.status).toBe(200)
+    expect(sent().filter((s) => s.body.event === 'version.created')).toHaveLength(1)
   })
 })

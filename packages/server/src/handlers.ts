@@ -48,12 +48,12 @@ import './v3/offsets.js'
 import { expireUploads, recoverUploads } from './v3/uploads.js'
 import { queueInfoBackfill } from './versions/collection-info.js'
 import { appendVersionLog } from './versions/commit.js'
-import { enqueueUseDeliveries } from './webhooks/uses.js'
+import { queueUseDeliveries } from './webhooks/uses.js'
 import { enqueueDeliveries, purgeOldDeliveries } from './webhooks/webhooks.js'
 
 registerJob('version.published', async (job, ports) => {
   await enqueueDeliveries(ports, String(job.versionId), job.bump as BumpType)
-  await enqueueUseDeliveries(ports, String(job.versionId), job.bump as BumpType)
+  await queueUseDeliveries(ports, String(job.versionId), job.bump as BumpType)
   const [v] = await ports.db
     .select({
       collectionId: schema.versions.collectionId,
