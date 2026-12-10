@@ -162,9 +162,6 @@ export default function OwnerPage() {
               editPins={isOrgAdmin}
             />
           )}
-          {members.length > 0 && tab !== 'members' && (
-            <MembersSection owner={slug} members={members} limit={8} />
-          )}
           <UseThisData owner={slug} example={example} origin={origin} />
           {activity.length > 0 && tab !== 'activity' && (
             <ActivityList owner={slug} activity={activity} limit={5} />

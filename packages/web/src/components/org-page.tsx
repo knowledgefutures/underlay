@@ -8,9 +8,11 @@ import { Link, useSearchParams } from 'react-router'
 
 import { ButtonLink, EmptyState, inputClasses, Select } from '~/components/ui'
 import { UseSideRow, type UseView } from '~/components/uses'
+import { useAppContext } from '~/lib/app-context'
 import { formatBytesFixed, formatCount, formatDate, tagLabel } from '~/lib/format'
 import { useSizedImage } from '~/lib/images'
 import { renderMarkdown } from '~/lib/markdown'
+import { signedInHref } from '~/lib/sign-in'
 import {
   completeTag,
   parseSearch,
@@ -779,10 +781,22 @@ export function UseThisData({
   example: OrgCollection | null
   origin: string
 }) {
+  const { currentUser } = useAppContext()
+  const declare = signedInHref('/uses/new', !!currentUser)
   return (
     <section>
       <SideHeading id="use">Use this data</SideHeading>
       <div className="flex flex-col gap-3">
+        {/* Uses first: what's built with the data is listed under Used by. */}
+        <div>
+          <ButtonLink to={declare.to} reloadDocument={declare.reload} size="sm" className="w-full">
+            Declare new use
+          </ButtonLink>
+          <p className="text-ink-muted mt-1.5 text-xs">
+            Building something with these collections? Declare it to be listed under Used by, and
+            get webhooks when they change.
+          </p>
+        </div>
         {example && (
           <CopyLine
             label="Command line"
@@ -796,20 +810,6 @@ export function UseThisData({
           <Link to="/docs" className="text-link hover:underline">
             Docs
           </Link>
-        </p>
-        <p className="text-ink-muted text-xs">
-          Building something with it?{' '}
-          <Link
-            to={
-              example
-                ? `/uses/new?collection=${encodeURIComponent(`${owner}/${example.slug}`)}`
-                : '/uses/new'
-            }
-            className="text-link hover:underline"
-          >
-            Declare new use
-          </Link>{' '}
-          to be listed under Used by.
         </p>
       </div>
     </section>

@@ -440,14 +440,37 @@ try {
       has: ['Declare new use', 'org/authors'],
       user: 'u1',
     },
-    { path: '/uses/new', status: 302, location: '/login' },
+    { path: '/uses/new', status: 302, location: '/login?return_to=%2Fuses%2Fnew' },
+    // A declare link keeps its collection through sign-in.
+    {
+      path: '/uses/new?collection=org/authors',
+      status: 302,
+      location: '/login?return_to=%2Fuses%2Fnew%3Fcollection%3Dorg%2Fauthors',
+    },
+    // Use this data leads with declaring: signed out, through sign-in and back.
+    {
+      path: '/org/authors',
+      status: 200,
+      has: [
+        'Use this data',
+        'Use this collection',
+        '/login?return_to=%2Fuses%2Fnew%3Fcollection%3Dorg%252Fauthors',
+      ],
+      lacks: ['>Subscribe<'],
+    },
+    {
+      path: '/org/authors',
+      status: 200,
+      has: ['/uses/new?collection=org%2Fauthors'],
+      user: 'u1',
+    },
     {
       path: '/starred',
       status: 200,
       has: ['Starred', 'org/authors', 'Authors Atlas'],
       user: 'u2',
     },
-    { path: '/starred', status: 302, location: '/login' },
+    { path: '/starred', status: 302, location: '/login?return_to=%2Fstarred' },
     {
       path: '/org/authors/used-by',
       status: 200,
@@ -592,11 +615,11 @@ try {
     { path: '/org/nope', status: 404 },
     { path: '/no/such/page/here', status: 404 },
     { path: '/signup', status: 302, location: '/login' },
-    { path: '/dashboard', status: 302, location: '/login' },
+    { path: '/dashboard', status: 302, location: '/login?return_to=%2Fdashboard' },
     { path: '/dashboard', status: 200, has: ['authors', 'secret'], user: 'u1' },
     // Account and org settings (their data comes from /api/accounts/*).
     { path: '/settings', status: 200, has: ['<title>Settings · Underlay</title>'], user: 'u1' },
-    { path: '/settings', status: 302, location: '/login' },
+    { path: '/settings', status: 302, location: '/login?return_to=%2Fsettings' },
     { path: '/settings/sessions', status: 200, has: ['Active sessions'], user: 'u1' },
     { path: '/org/settings', status: 200, has: ['Settings — org', 'Smoke Org'], user: 'u1' },
     // A key made on an organization's page is for that organization; one made in the
@@ -737,7 +760,11 @@ try {
       has: ['Cover image', 'Cover color', 'Pinned collections', 'Provenance note'],
       user: 'u1',
     },
-    { path: '/org/settings/page', status: 302, location: '/login' },
+    {
+      path: '/org/settings/page',
+      status: 302,
+      location: '/login?return_to=%2Forg%2Fsettings%2Fpage',
+    },
     // The org's storage page: owners and admins only, credentials never shown.
     {
       path: '/org/settings/storage',
@@ -763,7 +790,11 @@ try {
       lacks: ['Archive bucket'],
       user: 'u2',
     },
-    { path: '/org/settings/storage', status: 302, location: '/login' },
+    {
+      path: '/org/settings/storage',
+      status: 302,
+      location: '/login?return_to=%2Forg%2Fsettings%2Fstorage',
+    },
   ]
 
   for (const c of checks) {

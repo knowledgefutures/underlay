@@ -1,10 +1,11 @@
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 import CreateMenu from '~/components/CreateMenu'
 import NavMenu from '~/components/NavMenu'
 import UserMenu from '~/components/UserMenu'
 import { useAppContext } from '~/lib/app-context'
 import { UNDERLAY_UPDATES_URL } from '~/lib/kf-updates'
+import { signInTo } from '~/lib/sign-in'
 
 export default function BaseLayout({
   children,
@@ -18,6 +19,7 @@ export default function BaseLayout({
   flushFooter?: boolean
 }) {
   const { currentUser } = useAppContext()
+  const location = useLocation()
   const isSteward = currentUser?.kfRole === 'admin'
 
   return (
@@ -53,7 +55,10 @@ export default function BaseLayout({
                 />
               </>
             ) : (
-              <a href="/login" className="hover:text-ink whitespace-nowrap transition-colors">
+              <a
+                href={signInTo(location.pathname + location.search)}
+                className="hover:text-ink whitespace-nowrap transition-colors"
+              >
                 Log in
               </a>
             )}

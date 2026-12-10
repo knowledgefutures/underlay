@@ -3,17 +3,19 @@ import { useSearchParams } from 'react-router'
 
 import BaseLayout from '~/components/BaseLayout'
 import { Alert, buttonClasses } from '~/components/ui'
+import { signInTo } from '~/lib/sign-in'
 
 export default function LoginPage() {
   const [params] = useSearchParams()
   const error = params.get('error')
 
   useEffect(() => {
-    // If no error, redirect to KF Auth immediately
+    // If no error, redirect to KF Auth immediately, keeping where to come back to.
     if (!error) {
-      window.location.href = '/login'
+      const returnTo = params.get('return_to')
+      window.location.href = returnTo ? signInTo(returnTo) : '/login'
     }
-  }, [error])
+  }, [error, params])
 
   if (!error) {
     return (

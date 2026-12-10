@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router'
 
-import { Breakable } from '~/components/ui'
+import { Breakable, ButtonLink } from '~/components/ui'
+import { useAppContext } from '~/lib/app-context'
 import {
   bareSemver,
   formatBytes,
@@ -12,12 +13,13 @@ import {
 } from '~/lib/format'
 import { renderMarkdown } from '~/lib/markdown'
 import { TokenLink } from '~/lib/share-token'
+import { signedInHref } from '~/lib/sign-in'
 
 /**
  * The one collection overview layout, shared by the latest page
  * (/:owner/:collection) and pinned versions (/:owner/:collection/v/:n).
  * Everything version-scoped (counts, types, README, description, tags) comes
- * from the `version` being shown; collection-wide blocks (subscribe, share,
+ * from the `version` being shown; collection-wide blocks (use this data, share,
  * collection ARK, version count) come from `data`.
  */
 
@@ -52,6 +54,11 @@ export default function CollectionOverviewBody({
   }, [version])
 
   const base = `/${owner}/${collection}`
+  const { currentUser } = useAppContext()
+  const declare = signedInHref(
+    `/uses/new?collection=${encodeURIComponent(`${owner}/${collection}`)}`,
+    !!currentUser,
+  )
   const recordsPath = isLatest
     ? `${base}/records`
     : `${base}/v/${bareSemver(version?.semver ?? '')}/records`
@@ -355,12 +362,26 @@ export default function CollectionOverviewBody({
           </div>
         )}
 
-        {/* Subscribe / Export */}
+        {/* Use this data: declaring a use first, then the ways to read it. */}
         <div className="mb-6">
           <h3 className="text-ink-muted mb-2 text-xs font-semibold tracking-wide uppercase">
-            Subscribe
+            Use this data
           </h3>
           <div className="space-y-2 text-xs">
+            <div className="pb-1">
+              <ButtonLink
+                to={declare.to}
+                reloadDocument={declare.reload}
+                size="sm"
+                className="w-full"
+              >
+                Use this collection
+              </ButtonLink>
+              <p className="text-ink-muted mt-1.5">
+                Declare what you build with it to be listed under Used by, and get webhooks when it
+                changes.
+              </p>
+            </div>
             <div>
               <p className="mb-0.5 font-medium">AT Protocol</p>
               <code className="text-ink-muted bg-parchment-dark rounded-control block px-2 py-1 text-[11px] break-words">
