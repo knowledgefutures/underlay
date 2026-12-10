@@ -20,6 +20,7 @@ export default function VersionOverviewPage() {
           collection={collection!}
           isPublic={collectionData?.public}
           usedBy={collectionData?.usedBy}
+          starred={collectionData?.starred}
           isOwner={!!isOwner}
           active="overview"
           version={version.semver}

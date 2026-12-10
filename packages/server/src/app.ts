@@ -25,6 +25,7 @@ import { orgMemberRoutes } from './api/org-members.js'
 import { pushRoutes } from './api/push.js'
 import { recordRoutes } from './api/records.js'
 import { schemaRoutes } from './api/schemas.js'
+import { starRoutes } from './api/stars.js'
 import { statsRoutes } from './api/stats.js'
 import { syncRoutes } from './api/sync.js'
 import { uploadRoutes } from './api/uploads.js'
@@ -368,6 +369,7 @@ export function createApp(setup: Setup) {
   app.route('/', manageRoutes())
   app.route('/', avatarRoutes())
   app.route('/', useRoutes())
+  app.route('/', starRoutes())
   app.route('/', locationRoutes())
   // Before collectionRoutes: /api/accounts/me would match /api/accounts/:slug.
   app.route('/', accountRoutes())

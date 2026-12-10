@@ -75,6 +75,13 @@ export default function UserMenu({
             >
               My uses
             </Link>
+            <Link
+              to="/starred"
+              className="text-ink-light hover:bg-parchment-dark block px-3 py-2 text-sm transition-colors"
+              onClick={() => setOpen(false)}
+            >
+              Starred
+            </Link>
             {isSteward && (
               <Link
                 to="/admin"

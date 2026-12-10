@@ -18,6 +18,7 @@ export default function VersionSchemasPage() {
           collection={collection!}
           isPublic={data.public}
           usedBy={data.usedBy}
+          starred={data.starred}
           isOwner={!!isOwner}
           active="schemas"
           version={schemasData?.semver}

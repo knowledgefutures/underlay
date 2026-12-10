@@ -70,6 +70,7 @@ import { generateWebhookSecret, validateWebhookUrl } from '../webhooks/webhooks.
 import { isAdmin, jsonError, requireCollection } from './access.js'
 import { orgBySlug, requireUser } from './accounts.js'
 import { assetsOr503, AVATAR_MAX_BYTES, storeUploadedImage } from './avatars.js'
+import { isStarred } from './stars.js'
 
 /** A use's uploaded image shows as a card's 1.91:1 picture: a 1200px-wide JPEG fits. */
 export const USE_IMAGE_MAX_BYTES = 2 * AVATAR_MAX_BYTES
@@ -327,7 +328,10 @@ export function useRoutes() {
     const view = await viewOne(c, v, u.id)
     // The orgs whose page it shows on that the caller may hide it from.
     const hideable = await hideableFrom(c.var.ports.db, v, u)
-    return c.json(hideable.length ? { ...view, hideableFrom: hideable } : view)
+    const starred =
+      c.var.principal?.scope === 'session' &&
+      (await isStarred(c.var.ports.db, c.var.principal.userId, 'use', u.id))
+    return c.json({ ...view, starred, ...(hideable.length ? { hideableFrom: hideable } : {}) })
   })
 
   app.patch('/api/uses/:id', async (c) => {
@@ -510,6 +514,9 @@ export function useRoutes() {
     if (u instanceof Response) return u
     if (!canManageUse(v, u)) return jsonError(c, 403, 'You cannot delete this use')
     await c.var.ports.db.delete(schema.uses).where(eq(schema.uses.id, u.id))
+    await c.var.ports.db
+      .delete(schema.stars)
+      .where(and(eq(schema.stars.kind, 'use'), eq(schema.stars.targetId, u.id)))
     await deleteOrgAvatars(c.var.ports.publicAssets, useImageOwner(u.id))
     return c.json({ ok: true })
   })

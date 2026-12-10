@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useLoaderData, useNavigate, useRevalidator } from 'react-router'
 
 import BaseLayout from '~/components/BaseLayout'
+import StarButton from '~/components/StarButton'
 import { Alert, Button, ButtonLink } from '~/components/ui'
 import { linkLabel, MadeBy, PrivatePill, UseImage, type UseView } from '~/components/uses'
 import UseWebhookPanel from '~/components/UseWebhookPanel'
@@ -90,27 +91,34 @@ export default function UsePage() {
               </a>
             )}
           </div>
-          {use.canManage && (
-            <div className="flex items-center gap-2">
-              <ButtonLink to={`/uses/${use.id}/edit`} variant="secondary" size="sm">
-                Edit
-              </ButtonLink>
-              {confirming ? (
-                <>
-                  <Button size="sm" variant="danger" onClick={() => void remove()}>
-                    Delete it
+          <div className="flex items-center gap-2">
+            <StarButton
+              path={`/api/uses/${use.id}/star`}
+              initial={!!use.starred}
+              label="this use"
+            />
+            {use.canManage && (
+              <>
+                <ButtonLink to={`/uses/${use.id}/edit`} variant="secondary" size="sm">
+                  Edit
+                </ButtonLink>
+                {confirming ? (
+                  <>
+                    <Button size="sm" variant="danger" onClick={() => void remove()}>
+                      Delete it
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+                      Cancel
+                    </Button>
+                  </>
+                ) : (
+                  <Button size="sm" variant="dangerLink" onClick={() => setConfirming(true)}>
+                    Delete
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
-                    Cancel
-                  </Button>
-                </>
-              ) : (
-                <Button size="sm" variant="dangerLink" onClick={() => setConfirming(true)}>
-                  Delete
-                </Button>
-              )}
-            </div>
-          )}
+                )}
+              </>
+            )}
+          </div>
         </div>
 
         {error && (

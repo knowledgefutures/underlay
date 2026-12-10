@@ -21,6 +21,7 @@ export default function CollectionUsedByPage() {
           collection={collection!}
           isPublic={data.public}
           usedBy={uses.length}
+          starred={data.starred}
           isOwner={isOwner}
           active="used-by"
           version={data.latestVersion?.semver}

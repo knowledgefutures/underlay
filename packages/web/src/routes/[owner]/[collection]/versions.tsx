@@ -21,6 +21,7 @@ export default function CollectionVersionsPage() {
           collection={collection!}
           isPublic={data.public}
           usedBy={data.usedBy}
+          starred={data.starred}
           isOwner={!!isOwner}
           active="versions"
           version={versions[0]?.semver}

@@ -238,7 +238,11 @@ try {
     'u1',
   )
   if (res.status !== 200) throw new Error(`pin uses: ${res.status} ${await res.text()}`)
-  console.log('declared two uses\n')
+  for (const path of ['/api/collections/org/authors/star', `/api/uses/${atlasId}/star`]) {
+    res = await call(path, { method: 'PUT' }, 'u2')
+    if (res.status !== 200) throw new Error(`star: ${res.status} ${await res.text()}`)
+  }
+  console.log('declared two uses, starred two things\n')
 
   // --- Pages.
   // A record hash and a schema id, for the provenance and schema pages.
@@ -411,6 +415,20 @@ try {
       user: 'u1',
     },
     { path: '/uses/new', status: 302, location: '/login' },
+    {
+      path: '/starred',
+      status: 200,
+      has: ['Starred', 'org/authors', 'Authors Atlas'],
+      user: 'u2',
+    },
+    { path: '/starred', status: 302, location: '/login' },
+    {
+      path: '/org/authors/used-by',
+      status: 200,
+      has: ['aria-pressed="true"', 'Starred'],
+      user: 'u2',
+    },
+    { path: '/org/authors/used-by', status: 200, lacks: ['Add to your Starred list'] },
     {
       path: `/uses/${atlasId}/edit`,
       status: 200,

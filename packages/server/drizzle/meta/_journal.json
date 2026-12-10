@@ -309,6 +309,13 @@
       "when": 1796918062671,
       "tag": "0043_use_hides",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1796918224997,
+      "tag": "0044_stars",
+      "breakpoints": true
     }
   ]
 }

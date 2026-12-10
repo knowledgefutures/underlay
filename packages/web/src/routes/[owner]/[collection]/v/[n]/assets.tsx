@@ -18,6 +18,7 @@ export default function VersionAssetsPage() {
           collection={collection!}
           isPublic={collectionData?.public}
           usedBy={collectionData?.usedBy}
+          starred={collectionData?.starred}
           isOwner={!!isOwner}
           active="assets"
           version={version.semver}

@@ -1250,6 +1250,23 @@ export const useHides = sqliteTable(
 )
 
 /**
+ * What a person starred, a collection or a use: a private list of their own (Starred), with
+ * no public counts. A star on something they can no longer see is kept but not shown.
+ */
+export const stars = sqliteTable(
+  'stars',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['collection', 'use'] }).notNull(),
+    targetId: text('target_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.kind, t.targetId] })],
+)
+
+/**
  * A use's webhook deliveries: webhook_deliveries' shape and retry rules, keyed by the use
  * instead of a per-collection webhook, which that table's columns require.
  */

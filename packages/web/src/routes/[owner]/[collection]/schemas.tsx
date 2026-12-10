@@ -24,6 +24,7 @@ export default function CollectionSchemasPage() {
           collection={collection!}
           isPublic={data.public}
           usedBy={data.usedBy}
+          starred={data.starred}
           isOwner={!!isOwner}
           active="schemas"
           version={schemasData?.semver ?? data.latestVersion?.semver}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
+import StarButton from '~/components/StarButton'
 import { Badge } from '~/components/ui'
 import { bareSemver } from '~/lib/format'
 import { TokenLink, useShareToken, withToken } from '~/lib/share-token'
@@ -119,6 +120,7 @@ export function CollectionNav({
   version,
   isLatest = true,
   usedBy,
+  starred,
 }: {
   owner: string
   collection: string
@@ -127,6 +129,8 @@ export function CollectionNav({
   active: 'overview' | 'records' | 'schemas' | 'assets' | 'versions' | 'used-by'
   /** How many uses its Used by tab lists, for the tab's count. */
   usedBy?: number
+  /** Whether the signed-in viewer starred it; undefined hides the Star button. */
+  starred?: boolean
   /** The version currently in context (defaults to latest). Absent on empty collections. */
   version?: string
   /** Whether the version in context is the latest ready version. */
@@ -191,6 +195,13 @@ export function CollectionNav({
           )}
         </nav>
         <div className="flex shrink-0 items-center gap-4 pt-1 text-sm">
+          {starred !== undefined && (
+            <StarButton
+              path={`/api/collections/${owner}/${collection}/star`}
+              initial={starred}
+              label="this collection"
+            />
+          )}
           {isOwner && (
             <Link
               to={`${base}/settings`}

@@ -24,6 +24,7 @@ import { readStore, readView } from '../v3/read-cache.js'
 import { jsonError, type Principal, reachesOrg, requireCollection } from './access.js'
 import { collectionArk } from './ark.js'
 import { membership } from './manage.js'
+import { isStarred } from './stars.js'
 
 type VersionRow = typeof schema.versions.$inferSelect
 
@@ -371,6 +372,11 @@ export function collectionRoutes() {
       latestVersion,
       // How many uses its Used by tab lists for this caller.
       usedBy: await collectionUsedByCount(db, await viewerOf(db, c.var.principal), col),
+      // Whether the signed-in caller starred it (their own list; no counts).
+      starred:
+        c.var.principal?.scope === 'session'
+          ? await isStarred(db, c.var.principal.userId, 'collection', col.id)
+          : false,
     })
   })
 

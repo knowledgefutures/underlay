@@ -45,6 +45,8 @@ export interface UseView {
   hidden?: boolean
   /** Orgs the viewer administers that it could be hidden from, on its page. */
   hideableFrom?: { slug: string; name: string; hidden: boolean }[]
+  /** On its page, for the signed-in viewer: in their Starred list. */
+  starred?: boolean
   webhook?: UseWebhook | null
 }
 
