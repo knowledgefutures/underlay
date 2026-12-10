@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Link, useLoaderData, useNavigate, useRevalidator } from 'react-router'
+import { Link, useLoaderData, useRevalidator } from 'react-router'
 
 import BaseLayout from '~/components/BaseLayout'
 import StarButton from '~/components/StarButton'
-import { Alert, Button, ButtonLink } from '~/components/ui'
+import { Alert, Button } from '~/components/ui'
 import { linkLabel, MadeBy, PrivatePill, UseImage, type UseView } from '~/components/uses'
 import UseWebhookPanel from '~/components/UseWebhookPanel'
 import { useAppContext } from '~/lib/app-context'
@@ -18,8 +18,6 @@ const DECLARED_IN = {
 /** A use's page: what it is, who made it, and the collections it uses. */
 export default function UsePage() {
   const { use } = useLoaderData() as { use: UseView }
-  const navigate = useNavigate()
-  const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const revalidator = useRevalidator()
   const { currentUser } = useAppContext()
@@ -53,17 +51,6 @@ export default function UsePage() {
     void revalidator.revalidate()
   }
 
-  async function remove() {
-    setError(null)
-    const res = await fetch(`/api/uses/${use.id}`, { method: 'DELETE', credentials: 'include' })
-    if (!res.ok) {
-      const b = await res.json().catch(() => ({}))
-      setError(b.error ?? 'Could not delete it')
-      return
-    }
-    void navigate(use.org ? `/${use.org.slug}/settings/uses` : '/settings/uses')
-  }
-
   const readable = use.collections.filter((c) => c.slug)
   const hidden = use.collections.length - readable.length
 
@@ -91,32 +78,20 @@ export default function UsePage() {
               </a>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          {/* Quiet text actions, as on a collection's header; deleting is on the edit page. */}
+          <div className="flex items-center gap-4 pt-1.5 text-sm">
             <StarButton
               path={`/api/uses/${use.id}/star`}
               initial={!!use.starred}
               label="this use"
             />
             {use.canManage && (
-              <>
-                <ButtonLink to={`/uses/${use.id}/edit`} variant="secondary" size="sm">
-                  Edit
-                </ButtonLink>
-                {confirming ? (
-                  <>
-                    <Button size="sm" variant="danger" onClick={() => void remove()}>
-                      Delete it
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
-                      Cancel
-                    </Button>
-                  </>
-                ) : (
-                  <Button size="sm" variant="dangerLink" onClick={() => setConfirming(true)}>
-                    Delete
-                  </Button>
-                )}
-              </>
+              <Link
+                to={`/uses/${use.id}/edit`}
+                className="text-ink-muted hover:text-ink transition-colors"
+              >
+                Edit
+              </Link>
             )}
           </div>
         </div>

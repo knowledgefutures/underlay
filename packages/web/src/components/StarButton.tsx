@@ -57,10 +57,9 @@ export default function StarButton({
       aria-pressed={starred}
       aria-label={starred ? `Unstar ${label}` : `Star ${label}`}
       title={starred ? 'In your Starred list' : 'Add to your Starred list'}
-      className={`border-rule rounded-control inline-flex cursor-pointer items-center gap-1.5 border px-2 py-0.5 text-xs transition-colors ${
-        starred
-          ? 'bg-parchment-dark text-ink'
-          : 'text-ink-light hover:text-ink hover:bg-parchment-dark'
+      // A quiet text action, like Settings and Edit beside it; the filled star says it's on.
+      className={`inline-flex cursor-pointer items-center gap-1.5 transition-colors ${
+        starred ? 'text-ink' : 'text-ink-muted hover:text-ink'
       }`}
     >
       <StarIcon filled={starred} />

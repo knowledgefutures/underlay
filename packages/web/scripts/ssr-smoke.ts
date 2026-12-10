@@ -432,7 +432,7 @@ try {
     {
       path: `/uses/${atlasId}/edit`,
       status: 200,
-      has: ['Edit use', 'Authors Atlas', 'hooks.example.org/atlas', 'Notify on'],
+      has: ['Edit use', 'Authors Atlas', 'hooks.example.org/atlas', 'Notify on', 'Delete this use'],
       user: 'u1',
     },
     { path: `/uses/${atlasId}/edit`, status: 404, user: 'u2' },
