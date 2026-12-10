@@ -39,6 +39,12 @@ export interface UseView {
   needsClaim?: boolean
   managedBy?: { name: string } | null
   takenOverAt?: string | null
+  /** Orgs that hid it from their pages (for its managers). */
+  hiddenBy?: { slug: string; name: string }[]
+  /** In an org's Used by, for its members: the org hid it. */
+  hidden?: boolean
+  /** Orgs the viewer administers that it could be hidden from, on its page. */
+  hideableFrom?: { slug: string; name: string; hidden: boolean }[]
   webhook?: UseWebhook | null
 }
 
@@ -96,6 +102,18 @@ export function UseImage({
     >
       {[...use.name.trim()][0]?.toUpperCase() ?? '?'}
     </div>
+  )
+}
+
+/** Marks a use the org hid from its page; only its members see it. */
+export function HiddenPill() {
+  return (
+    <span
+      title="Hidden from this organization's page"
+      className="shrink-0 rounded-full border border-amber-300 bg-amber-50 px-2 text-[11px] leading-[18px] text-amber-800"
+    >
+      Hidden
+    </span>
   )
 }
 
@@ -166,6 +184,7 @@ export function UseCard({ use }: { use: UseView }) {
             </Link>
           </h3>
           {!use.public && <PrivatePill />}
+          {use.hidden && <HiddenPill />}
         </div>
         {use.link && (
           <p className="text-ink-muted mt-0.5 truncate font-mono text-[11.5px]">
@@ -203,6 +222,7 @@ export function UseRow({ use }: { use: UseView }) {
             {use.name}
           </Link>
           {!use.public && <PrivatePill />}
+          {use.hidden && <HiddenPill />}
         </div>
         {use.link && (
           <p className="text-ink-muted truncate font-mono text-[11.5px]">{linkLabel(use.link)}</p>
@@ -234,6 +254,7 @@ export function UseSideRow({ use }: { use: UseView }) {
             {use.name}
           </Link>
           {!use.public && <PrivatePill />}
+          {use.hidden && <HiddenPill />}
         </div>
         <span className="text-ink-muted block truncate text-xs">
           <MadeBy use={use} link={false} />
@@ -243,7 +264,7 @@ export function UseSideRow({ use }: { use: UseView }) {
   )
 }
 
-type Filter = 'all' | 'own' | 'others' | 'private'
+type Filter = 'all' | 'own' | 'others' | 'private' | 'hidden'
 type View = 'cards' | 'list'
 
 /**
@@ -276,6 +297,7 @@ export function UsedByList({
       own,
       others: uses.filter((u) => u.org?.slug !== org),
       private: uses.filter((u) => !u.public),
+      hidden: uses.filter((u) => u.hidden),
     }
   }, [uses, org])
   const chips: [Filter, string, number][] = [
@@ -284,6 +306,7 @@ export function UsedByList({
     ['others', 'Others', groups.others.length],
   ]
   if (members && groups.private.length) chips.push(['private', 'Private', groups.private.length])
+  if (groups.hidden.length) chips.push(['hidden', 'Hidden', groups.hidden.length])
   const shown = groups[filter]
 
   const chip = (on: boolean) =>

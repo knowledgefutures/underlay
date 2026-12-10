@@ -157,6 +157,10 @@ export interface UseView {
   /** Who manages it now, when that isn't its maker (managers only). */
   managedBy?: { name: string } | null
   takenOverAt?: Date | null
+  /** Orgs that hid it from their pages (managers only). */
+  hiddenBy?: { slug: string; name: string }[]
+  /** In an org's Used by list, for its members: the org hid it. */
+  hidden?: boolean
   /** Per collection notify flags show only to managers. */
 }
 
@@ -220,6 +224,20 @@ export async function useViews(db: Db, viewer: Viewer, rows: Use[]): Promise<Use
       names.set(p.id, p.name)
   }
   const managed = seen.filter((u) => canManageUse(viewer, u))
+  const hiddenBy = new Map<string, { slug: string; name: string }[]>()
+  for (const part of chunks(managed.map((u) => u.id))) {
+    for (const h of await db
+      .select({
+        useId: schema.useHides.useId,
+        slug: schema.organization.slug,
+        name: schema.organization.name,
+      })
+      .from(schema.useHides)
+      .innerJoin(schema.organization, eq(schema.organization.id, schema.useHides.organizationId))
+      .where(inArray(schema.useHides.useId, part))) {
+      hiddenBy.set(h.useId, [...(hiddenBy.get(h.useId) ?? []), { slug: h.slug, name: h.name }])
+    }
+  }
   const managerRoles = managed.length
     ? await rolesOf(
         db,
@@ -264,6 +282,7 @@ export async function useViews(db: Db, viewer: Viewer, rows: Use[]): Promise<Use
                 ? null
                 : { name: names.get(u.managedBy) ?? 'A former member' },
             takenOverAt: u.takenOverAt,
+            hiddenBy: hiddenBy.get(u.id) ?? [],
           }
         : {}),
     }
@@ -272,17 +291,40 @@ export async function useViews(db: Db, viewer: Viewer, rows: Use[]): Promise<Use
 
 // --- Used by -------------------------------------------------------------------------------
 
+/** What a Used by list holds: the uses, and which of them the org hid (members only). */
+export interface UsedBy {
+  uses: Use[]
+  /** Ids of third parties' uses the org hid; empty for anyone but its members. */
+  hidden: Set<string>
+}
+
+/** Third parties' uses an org hid from its page and its collections. */
+export async function hiddenIn(db: Db, orgId: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ useId: schema.useHides.useId })
+    .from(schema.useHides)
+    .where(eq(schema.useHides.organizationId, orgId))
+  return new Set(rows.map((r) => r.useId))
+}
+
 /**
- * The uses listed under some collections, as the viewer may see them: each use the viewer
- * can see, that lists at least one of `collections` that both the viewer and the use's
- * manager can read. Newest first.
+ * The uses listed under some of one org's collections, as the viewer may see them: each use
+ * the viewer can see that lists at least one of `collections` its manager can read. A public
+ * use is listed whether or not the viewer can read the collection (private ones show as a
+ * count; used-by.md, decided 2026-12-10). Third parties' uses the org hid are left out, except
+ * for its members, who get them marked. Newest first.
  */
-async function usedByAmong(db: Db, viewer: Viewer, collections: Collection[]): Promise<Use[]> {
-  const readable = collections.filter((c) => canReadCollection(viewer.roles, c))
-  if (readable.length === 0) return []
-  const byId = new Map(readable.map((c) => [c.id, c]))
+async function usedByAmong(
+  db: Db,
+  viewer: Viewer,
+  orgId: string,
+  collections: Collection[],
+): Promise<UsedBy> {
+  const live = collections.filter((c) => !c.deletedAt)
+  if (live.length === 0) return { uses: [], hidden: new Set() }
+  const byId = new Map(live.map((c) => [c.id, c]))
   const pairs: { u: Use; collectionId: string }[] = []
-  for (const part of chunks(readable.map((c) => c.id))) {
+  for (const part of chunks(live.map((c) => c.id))) {
     pairs.push(
       ...(await db
         .select({ u: schema.uses, collectionId: schema.useCollections.collectionId })
@@ -292,7 +334,7 @@ async function usedByAmong(db: Db, viewer: Viewer, collections: Collection[]): P
     )
   }
   const visible = pairs.filter((p) => canSeeUse(viewer, p.u))
-  if (visible.length === 0) return []
+  if (visible.length === 0) return { uses: [], hidden: new Set() }
   const managers = await rolesOf(
     db,
     visible.map((p) => p.u.managedBy),
@@ -302,17 +344,23 @@ async function usedByAmong(db: Db, viewer: Viewer, collections: Collection[]): P
     const c = byId.get(p.collectionId)!
     if (canReadCollection(managers.get(p.u.managedBy) ?? new Map(), c)) out.set(p.u.id, p.u)
   }
-  return [...out.values()].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+  const hides = await hiddenIn(db, orgId)
+  const isHidden = (u: Use) => hides.has(u.id) && u.organizationId !== orgId
+  const member = viewer.roles.has(orgId)
+  const uses = [...out.values()]
+    .filter((u) => member || !isHidden(u))
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+  return { uses, hidden: new Set(member ? uses.filter(isHidden).map((u) => u.id) : []) }
 }
 
 /** Uses listed under one collection (its Used by tab). */
-export async function collectionUsedBy(db: Db, viewer: Viewer, c: Collection): Promise<UseView[]> {
-  return useViews(db, viewer, await usedByAmong(db, viewer, [c]))
+export async function collectionUsedBy(db: Db, viewer: Viewer, c: Collection): Promise<UsedBy> {
+  return usedByAmong(db, viewer, c.organizationId, [c])
 }
 
 /** How many uses its Used by tab lists, for the tab's count. */
 export async function collectionUsedByCount(db: Db, viewer: Viewer, c: Collection) {
-  return (await usedByAmong(db, viewer, [c])).length
+  return (await collectionUsedBy(db, viewer, c)).uses.length
 }
 
 /**
@@ -320,18 +368,61 @@ export async function collectionUsedByCount(db: Db, viewer: Viewer, c: Collectio
  * uses, other people's, and private ones for members. A use made for the org that lists
  * only other orgs' collections isn't here (it's in Our uses).
  */
-export async function orgUsedBy(db: Db, viewer: Viewer, orgId: string): Promise<Use[]> {
+export async function orgUsedBy(db: Db, viewer: Viewer, orgId: string): Promise<UsedBy> {
   const cs = await db
     .select()
     .from(schema.collections)
     .where(and(eq(schema.collections.organizationId, orgId), isNull(schema.collections.deletedAt)))
-  return usedByAmong(db, viewer, cs)
+  return usedByAmong(db, viewer, orgId, cs)
 }
 
-/** The org's pins, in its order, that this viewer sees in its Used by list. */
-export function pinnedAmong(pins: string[] | null, list: Use[]): Use[] {
-  const byId = new Map(list.map((u) => [u.id, u]))
-  return (pins ?? []).map((id) => byId.get(id)).filter((u): u is Use => !!u)
+/** The org's pins, in its order, that this viewer sees in its Used by list; never hidden ones. */
+export function pinnedAmong(pins: string[] | null, list: UsedBy): Use[] {
+  const byId = new Map(list.uses.map((u) => [u.id, u]))
+  return (pins ?? [])
+    .filter((id) => !list.hidden.has(id))
+    .map((id) => byId.get(id))
+    .filter((u): u is Use => !!u)
+}
+
+/** Views of a list, those the org hid marked `hidden` (its members see them). */
+export async function usedByViews(db: Db, viewer: Viewer, list: UsedBy): Promise<UseView[]> {
+  const views = await useViews(db, viewer, list.uses)
+  return views.map((v) => (list.hidden.has(v.id) ? { ...v, hidden: true } : v))
+}
+
+/**
+ * The orgs whose page a use shows on that the viewer can hide it from: those it lists a
+ * collection of, that the viewer owns or administers, other than the org it's for. Each with
+ * whether it is hidden there now.
+ */
+export async function hideableFrom(
+  db: Db,
+  viewer: Viewer,
+  u: Use,
+): Promise<{ slug: string; name: string; hidden: boolean }[]> {
+  const admin = [...viewer.roles].filter(([, r]) => isAdminRole(r)).map(([id]) => id)
+  if (admin.length === 0) return []
+  const orgs = await db
+    .selectDistinct({
+      id: schema.organization.id,
+      slug: schema.organization.slug,
+      name: schema.organization.name,
+    })
+    .from(schema.useCollections)
+    .innerJoin(schema.collections, eq(schema.collections.id, schema.useCollections.collectionId))
+    .innerJoin(schema.organization, eq(schema.organization.id, schema.collections.organizationId))
+    .where(and(eq(schema.useCollections.useId, u.id), isNull(schema.collections.deletedAt)))
+  const mine = orgs.filter((o) => admin.includes(o.id) && o.id !== u.organizationId)
+  if (mine.length === 0) return []
+  const hides = await db
+    .select({ org: schema.useHides.organizationId })
+    .from(schema.useHides)
+    .where(eq(schema.useHides.useId, u.id))
+  const hidden = new Set(hides.map((h) => h.org))
+  return mine
+    .map((o) => ({ slug: o.slug, name: o.name, hidden: hidden.has(o.id) }))
+    .sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /** Uses a person made or manages (My uses), newest first. */

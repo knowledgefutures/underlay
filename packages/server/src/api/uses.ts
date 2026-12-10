@@ -13,6 +13,8 @@
  *   GET    /api/accounts/:slug/used-by             an org's Used by, and its pins
  *   GET    /api/accounts/:slug/uses                Our uses: those made for the org (members)
  *   PUT    /api/accounts/:slug/pinned-uses         {pinned: [use id]} (owners and admins)
+ *   PUT    /api/accounts/:slug/hidden-uses/:id     hide a third party's use from the org's
+ *   DELETE /api/accounts/:slug/hidden-uses/:id     page and collections, or show it again
  *   POST   /api/uses/:id/claim                     take over one whose manager left the org
  *   POST   /api/uses/:id/webhook/secret            rotate: a new secret, shown once
  *   POST   /api/uses/:id/webhook/test              a signed ping, logged as a delivery
@@ -53,11 +55,13 @@ import {
   MAX_USE_NAME,
   needsClaim,
   orgUsedBy,
+  hideableFrom,
   pinnedAmong,
   rolesOf,
   type Use,
   usesOfOrg,
   usesOfPerson,
+  usedByViews,
   useViews,
   type Viewer,
   viewerOf,
@@ -320,7 +324,10 @@ export function useRoutes() {
     const v = await viewer(c)
     const u = await loadUse(c, v)
     if (u instanceof Response) return u
-    return c.json(await viewOne(c, v, u.id))
+    const view = await viewOne(c, v, u.id)
+    // The orgs whose page it shows on that the caller may hide it from.
+    const hideable = await hideableFrom(c.var.ports.db, v, u)
+    return c.json(hideable.length ? { ...view, hideableFrom: hideable } : view)
   })
 
   app.patch('/api/uses/:id', async (c) => {
@@ -549,7 +556,8 @@ export function useRoutes() {
     const access = await requireCollection(c, 'read')
     if (access instanceof Response) return access
     const v = await viewer(c)
-    return c.json({ uses: await collectionUsedBy(c.var.ports.db, v, access.collection) })
+    const list = await collectionUsedBy(c.var.ports.db, v, access.collection)
+    return c.json({ uses: await usedByViews(c.var.ports.db, v, list) })
   })
 
   app.get('/api/accounts/:slug/used-by', async (c) => {
@@ -557,7 +565,7 @@ export function useRoutes() {
     if (!org) return jsonError(c, 404, 'Organization not found')
     const v = await viewer(c)
     const list = await orgUsedBy(c.var.ports.db, v, org.id)
-    const views = await useViews(c.var.ports.db, v, list)
+    const views = await usedByViews(c.var.ports.db, v, list)
     return c.json({
       uses: views,
       pinned: pinnedAmong(org.pinnedUses, list).map((u) => u.id),
@@ -598,6 +606,45 @@ export function useRoutes() {
     return c.json(await viewOne(c, v, u.id))
   })
 
+  // Hiding a third party's use from the org's page and its collections' Used by tabs:
+  // display only (used-by.md, decided 2026-12-10). The org's own uses can't be hidden.
+  for (const hide of [true, false]) {
+    const route = '/api/accounts/:slug/hidden-uses/:id'
+    const handler = async (c: Context<AppEnv>) => {
+      const userId = requireUser(c, true)
+      if (userId instanceof Response) return userId
+      const org = await orgBySlug(c, c.req.param('slug') ?? '')
+      if (!org) return jsonError(c, 404, 'Organization not found')
+      const v = await viewer(c)
+      if (!isAdmin(v.roles.get(org.id) ?? null))
+        return jsonError(c, 403, "Must be an owner or admin to change the organization's page")
+      const u = await loadUse(c, v)
+      if (u instanceof Response) return u
+      if (u.organizationId === org.id)
+        return jsonError(c, 422, "The organization's own uses can't be hidden: make it private")
+      const { db } = c.var.ports
+      if (hide) {
+        await db
+          .insert(schema.useHides)
+          .values({ organizationId: org.id, useId: u.id, hiddenBy: userId })
+          .onConflictDoNothing()
+        // A hidden use can't stay pinned.
+        if (org.pinnedUses?.includes(u.id))
+          await db
+            .update(schema.organization)
+            .set({ pinnedUses: org.pinnedUses.filter((id) => id !== u.id) })
+            .where(eq(schema.organization.id, org.id))
+      } else {
+        await db
+          .delete(schema.useHides)
+          .where(and(eq(schema.useHides.organizationId, org.id), eq(schema.useHides.useId, u.id)))
+      }
+      return c.json({ ok: true, hidden: hide })
+    }
+    if (hide) app.put(route, handler)
+    else app.delete(route, handler)
+  }
+
   app.put('/api/accounts/:slug/pinned-uses', async (c) => {
     const userId = requireUser(c, true)
     if (userId instanceof Response) return userId
@@ -616,13 +663,16 @@ export function useRoutes() {
     )
       return jsonError(c, 422, `pinned must be up to ${MAX_PINNED_USES} use ids`)
     // Any use the org's page lists, as its members see it: other people's too.
-    const listed = new Set((await orgUsedBy(c.var.ports.db, v, org.id)).map((u) => u.id))
+    const list = await orgUsedBy(c.var.ports.db, v, org.id)
+    const listed = new Set(list.uses.map((u) => u.id))
     if (pinned.some((id) => !listed.has(id as string)))
       return jsonError(
         c,
         422,
         "pinned may name only uses built using this organization's collections",
       )
+    if (pinned.some((id) => list.hidden.has(id as string)))
+      return jsonError(c, 422, 'A hidden use cannot be pinned')
     await c.var.ports.db
       .update(schema.organization)
       .set({ pinnedUses: pinned as string[] })

@@ -26,7 +26,8 @@ export default function UsePinsSettings({
   const [dragging, setDragging] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
-  const unpinned = uses.filter((u) => !pins.includes(u.id))
+  // A hidden use can't be pinned.
+  const unpinned = uses.filter((u) => !pins.includes(u.id) && !u.hidden)
 
   const move = (from: number, to: number) =>
     setPins((p) => {

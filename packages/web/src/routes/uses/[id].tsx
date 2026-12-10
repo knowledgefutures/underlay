@@ -27,6 +27,20 @@ export default function UsePage() {
       o.slug === use.org?.slug && (o.role === 'owner' || o.role === 'admin'),
   )
 
+  async function setHidden(org: string, hide: boolean) {
+    setError(null)
+    const res = await fetch(`/api/accounts/${org}/hidden-uses/${use.id}`, {
+      method: hide ? 'PUT' : 'DELETE',
+      credentials: 'include',
+    })
+    if (!res.ok) {
+      const b = await res.json().catch(() => ({}))
+      setError(b.error ?? 'Could not change it')
+      return
+    }
+    void revalidator.revalidate()
+  }
+
   async function claim() {
     setError(null)
     const res = await fetch(`/api/uses/${use.id}/claim`, { method: 'POST', credentials: 'include' })
@@ -121,6 +135,14 @@ export default function UsePage() {
           </Alert>
         )}
 
+        {use.hiddenBy && use.hiddenBy.length > 0 && (
+          <Alert className="mt-4">
+            {use.hiddenBy.map((o) => o.name).join(', ')} hid it from{' '}
+            {use.hiddenBy.length === 1 ? 'its page' : 'their pages'}. It still lists their
+            collections here, still shows elsewhere, and still gets its webhooks.
+          </Alert>
+        )}
+
         {use.description && (
           <p className="text-ink-light mt-4 max-w-[68ch] text-[15px] leading-relaxed">
             {use.description}
@@ -183,6 +205,35 @@ export default function UsePage() {
             {DECLARED_IN[use.declaredIn]}, {formatDate(use.createdAt)}
           </dd>
         </dl>
+
+        {use.hideableFrom && use.hideableFrom.length > 0 && (
+          <section className="border-rule mt-8 border-t pt-6">
+            <h2 className="text-ink-muted mb-1 text-xs font-semibold tracking-wide uppercase">
+              On your organizations' pages
+            </h2>
+            <p className="text-ink-muted mb-3 text-xs">
+              Hiding takes it off the organization's page and its collections' Used by tabs. Its
+              members still see it, marked Hidden. Nothing else changes.
+            </p>
+            <ul className="flex flex-col gap-2">
+              {use.hideableFrom.map((o) => (
+                <li key={o.slug} className="flex items-center justify-between gap-3 text-sm">
+                  <span>
+                    {o.name}
+                    {o.hidden && <span className="text-ink-muted"> · hidden</span>}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void setHidden(o.slug, !o.hidden)}
+                  >
+                    {o.hidden ? `Show on ${o.name}'s page` : `Hide from ${o.name}'s page`}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {use.canManage && use.webhook && <UseWebhookPanel useId={use.id} webhook={use.webhook} />}
       </div>

@@ -131,12 +131,76 @@ describe('uses', () => {
     const member = await json(await h.request('/api/accounts/org/used-by', { user: 'u1' }))
     expect(member.uses[0].collections.map((c: any) => c.slug)).toEqual(['priv', 'pub'])
 
-    // One that lists only the private collection isn't on the org's page for outsiders.
-    await declare('u1', { name: 'Internal only', collections: ['org/priv'] })
-    expect((await json(await h.request('/api/accounts/org/used-by'))).uses).toHaveLength(1)
+    // A public one built only on the private collection is on the org's page too, as a count;
+    // a private one isn't.
+    await declare('u1', { name: 'Built on private', collections: ['org/priv'] })
+    await declare('u1', { name: 'Internal', public: false, collections: ['org/priv'] })
+    const outside = (await json(await h.request('/api/accounts/org/used-by'))).uses
+    expect(outside.map((u: any) => u.name)).toEqual(['Built on private', 'Public filter'])
+    expect(outside[0].collections).toEqual([{ owner: null, slug: null, name: null, public: false }])
+    expect(JSON.stringify(outside)).not.toContain('priv"')
     expect(
       (await json(await h.request('/api/accounts/org/used-by', { user: 'u1' }))).uses,
-    ).toHaveLength(2)
+    ).toHaveLength(3)
+  })
+
+  it("lets an org hide a third party's use from its page, and only display changes", async () => {
+    const { h, db, declare } = await world()
+    await db.insert(schema.member).values({ organizationId: 'org1', userId: 'u3', role: 'member' })
+    const theirs = await json(
+      await declare('u4', { name: 'Spammy', collections: ['org/pub', 'other/theirs'] }),
+    )
+    const own = await json(
+      await declare('u1', { name: 'Ours', org: 'org', collections: ['org/pub'] }),
+    )
+    await h.request('/api/accounts/org/pinned-uses', {
+      method: 'PUT',
+      user: 'u1',
+      json: { pinned: [theirs.id, own.id] },
+    })
+    const hide = (user: string, id: string, method = 'PUT') =>
+      h.request(`/api/accounts/org/hidden-uses/${id}`, { method, user })
+    // Owners and admins only, and never the org's own uses.
+    expect((await hide('u3', theirs.id)).status).toBe(403)
+    expect((await hide('u1', own.id)).status).toBe(422)
+    // The use page offers it to the org's admins.
+    expect(
+      (await json(await h.request(`/api/uses/${theirs.id}`, { user: 'u1' }))).hideableFrom,
+    ).toEqual([{ slug: 'org', name: 'Org', hidden: false }])
+    expect(
+      await json(await h.request(`/api/uses/${theirs.id}`, { user: 'u3' })),
+    ).not.toHaveProperty('hideableFrom')
+    expect((await hide('u1', theirs.id)).status).toBe(200)
+
+    const names = async (path: string, user?: string) =>
+      (await json(await h.request(path, user ? { user } : {}))).uses.map((u: any) =>
+        u.hidden ? `${u.name} (hidden)` : u.name,
+      )
+    // Gone for visitors from the org's page and its collection, and unpinned.
+    expect(await names('/api/accounts/org/used-by')).toEqual(['Ours'])
+    expect(await names('/api/collections/org/pub/used-by')).toEqual(['Ours'])
+    expect((await json(await h.request('/api/collections/org/pub'))).usedBy).toBe(1)
+    expect((await json(await h.request('/api/accounts/org/used-by'))).pinned).toEqual([own.id])
+    expect(
+      (
+        await h.request('/api/accounts/org/pinned-uses', {
+          method: 'PUT',
+          user: 'u1',
+          json: { pinned: [theirs.id] },
+        })
+      ).status,
+    ).toBe(422)
+    // Members see it, marked.
+    expect(await names('/api/accounts/org/used-by', 'u3')).toEqual(['Ours', 'Spammy (hidden)'])
+    // Elsewhere, and on its own page, nothing changes; its maker sees who hid it.
+    expect(await names('/api/accounts/other/used-by')).toEqual(['Spammy'])
+    const page = await json(await h.request(`/api/uses/${theirs.id}`, { user: 'u4' }))
+    expect(page.collections.map((c: any) => c.slug)).toEqual(['pub', 'theirs'])
+    expect(page.hiddenBy).toEqual([{ slug: 'org', name: 'Org' }])
+    expect(await json(await h.request(`/api/uses/${theirs.id}`))).not.toHaveProperty('hiddenBy')
+
+    expect((await hide('u1', theirs.id, 'DELETE')).status).toBe(200)
+    expect(await names('/api/accounts/org/used-by')).toEqual(['Ours', 'Spammy'])
   })
 
   it('shows private uses only to their maker or the org they are for', async () => {

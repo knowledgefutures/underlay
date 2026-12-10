@@ -1227,6 +1227,29 @@ export const useCollections = sqliteTable(
 )
 
 /**
+ * Third parties' uses an org hid from its page and its collections' Used by tabs (its
+ * members still see them, marked). Display only: webhooks and the use's own page are
+ * unchanged. One row per org per use.
+ */
+export const useHides = sqliteTable(
+  'use_hides',
+  {
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    useId: text('use_id')
+      .notNull()
+      .references(() => uses.id, { onDelete: 'cascade' }),
+    hiddenBy: text('hidden_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.useId] }),
+    index('use_hides_use_idx').on(t.useId),
+  ],
+)
+
+/**
  * A use's webhook deliveries: webhook_deliveries' shape and retry rules, keyed by the use
  * instead of a per-collection webhook, which that table's columns require.
  */

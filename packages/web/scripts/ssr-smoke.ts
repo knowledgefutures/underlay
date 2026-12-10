@@ -392,7 +392,14 @@ try {
     {
       path: `/uses/${atlasId}`,
       status: 200,
-      has: ['>Edit<', 'org/secret', 'hooks.example.org/atlas', 'notify on', 'major'],
+      has: [
+        '>Edit<',
+        'org/secret',
+        'hooks.example.org/atlas',
+        'notify on',
+        'major',
+        'Hide from Smoke Org',
+      ],
       user: 'u1',
     },
     { path: `/uses/${toolId}`, status: 404 },
