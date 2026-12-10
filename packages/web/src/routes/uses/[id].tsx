@@ -101,8 +101,9 @@ export default function UsePage() {
         )}
 
         <dl className="border-rule mt-8 grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-3 border-t pt-6 text-sm">
-          {/* One owner: the org it belongs to, or the person. */}
-          <dt className="text-ink-muted">Owner</dt>
+          {/* Who listed it: the org it belongs to, or the person. Not "made by": Underlay
+              can't check who made what it links to. */}
+          <dt className="text-ink-muted">Listed by</dt>
           <dd>
             <MadeBy use={use} />
           </dd>

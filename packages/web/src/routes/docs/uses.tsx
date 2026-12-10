@@ -85,14 +85,15 @@ export default function DocsUses() {
           name&rsquo;s first letter.
         </li>
         <li>
-          <strong>Public or private</strong>. A private use shows only to its owner: you, or the
-          organization&rsquo;s members.
+          <strong>Public or private</strong>. A private use shows only to whoever it&rsquo;s listed
+          by: you, or the organization&rsquo;s members.
         </li>
         <li>
-          <strong>Owner</strong>: you, or an organization you own or administer (below).
+          <strong>Listed by</strong>: you, or an organization you own or administer (below).
+          Underlay can&rsquo;t check who made what a use links to, so a use says who listed it.
         </li>
         <li>
-          <strong>Collections it uses</strong>: 1 to 50, each one its owner can read, public or
+          <strong>Collections it uses</strong>: 1 to 50, each one it can read (below), public or
           private. One list, whether the use reads a collection, pushes to it, or both.
         </li>
         <li>
@@ -101,10 +102,10 @@ export default function DocsUses() {
         </li>
       </ul>
 
-      <h2 id="who-owns-it">Who owns it</h2>
+      <h2 id="who-owns-it">Who it&rsquo;s listed by</h2>
       <p>
-        A use has one owner, and acts with that owner&rsquo;s access: it lists only collections its
-        owner can read, and gets their webhooks only while its owner can read them.
+        A use is listed by you or by an organization, and acts with that access: it lists only
+        collections they can read, and gets their webhooks only while they can read them.
       </p>
       <ul>
         <li>
@@ -126,11 +127,11 @@ export default function DocsUses() {
         &ldquo;a private collection&rdquo;.
       </p>
       <p>
-        <strong>Handing it on.</strong> Changing For moves a use to another owner: from you to an
-        organization you administer, between two organizations you administer, or back to you if you
-        declared it. The new owner must be able to read every collection it lists, or the change is
-        refused with the ones in the way named. Its webhook keeps its URL, gets a new secret (shown
-        once), and starts a new delivery log.
+        <strong>Handing it on.</strong> Changing Listed by moves a use: from you to an organization
+        you administer, between two organizations you administer, or back to you if you declared it.
+        Whoever it moves to must be able to read every collection it lists, or the change is refused
+        with the ones in the way named. Its webhook keeps its URL, gets a new secret (shown once),
+        and starts a new delivery log.
       </p>
 
       <h2 id="declare-one">Declare one</h2>

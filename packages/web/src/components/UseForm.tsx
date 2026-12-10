@@ -363,11 +363,11 @@ export default function UseForm({
       </fieldset>
 
       <Field
-        label="Owner"
+        label="Listed by"
         htmlFor="use-for"
         hint={
           handingOn
-            ? 'Changing this hands it on: the new owner must be able to read every collection it lists, and its webhook gets a new secret.'
+            ? 'Changing this moves it: whoever it is listed by must be able to read every collection it lists, and its webhook gets a new secret.'
             : "An organization's use acts as the organization: its admins edit it, its members see it when it's private, and it lists public collections and the organization's own."
         }
       >

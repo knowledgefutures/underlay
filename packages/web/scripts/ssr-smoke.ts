@@ -429,8 +429,8 @@ try {
     {
       path: `/uses/${toolId}`,
       status: 200,
-      has: ['Review Tool', 'Private', '>Owner<', 'Smoke Org'],
-      lacks: ['>Made by<', '>For<', ', by Ada'],
+      has: ['Review Tool', 'Private', '>Listed by<', 'Smoke Org'],
+      lacks: ['>Made by<', '>For<', '>Owner<', ', by Ada'],
       user: 'u2',
     },
     { path: `/uses/${toolId}`, status: 200, has: [', by Ada'], user: 'u1' },
@@ -621,7 +621,14 @@ try {
     {
       path: '/docs/uses',
       status: 200,
-      has: ['Declaring uses', 'Who owns it', 'Handing it on', 'Your own pushes', 'POST /api/uses'],
+      has: [
+        'Declaring uses',
+        'Who it’s listed by',
+        'Changing Listed by',
+        'Handing it on',
+        'Your own pushes',
+        'POST /api/uses',
+      ],
       lacks: ['manager', 'Take over'],
     },
     { path: '/docs/api/uses', status: 200, has: ['Uses API', 'GET /api/uses/:id/deliveries'] },
