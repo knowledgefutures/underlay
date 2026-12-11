@@ -63,6 +63,28 @@ export const linkLabel = (link: string) =>
     .replace(/^www\./, '')
     .replace(/\/$/, '')
 
+/**
+ * A use's link, out to the thing itself: always a new tab, marked with an arrow (and said so
+ * to screen readers). Above a card's own link, so it's its own click. Third parties typed
+ * these URLs in, so they lend no search ranking (`nofollow ugc`).
+ */
+export function UseLinkOut({ link, className = '' }: { link: string; className?: string }) {
+  return (
+    <a
+      href={link}
+      target="_blank"
+      rel="noopener noreferrer nofollow ugc"
+      className={`text-link relative z-10 inline-flex max-w-full items-baseline gap-1 font-mono hover:underline ${className}`}
+    >
+      <span className="truncate">{linkLabel(link)}</span>
+      <span aria-hidden="true" className="shrink-0">
+        ↗
+      </span>
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  )
+}
+
 function hashIndex(s: string, n: number) {
   let h = 0
   for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0
@@ -188,8 +210,8 @@ export function UseCard({ use }: { use: UseView }) {
           {use.hidden && <HiddenPill />}
         </div>
         {use.link && (
-          <p className="text-ink-muted mt-0.5 truncate font-mono text-[11.5px]">
-            {linkLabel(use.link)}
+          <p className="mt-0.5 min-w-0 text-[11.5px]">
+            <UseLinkOut link={use.link} />
           </p>
         )}
         {use.description && (
@@ -226,7 +248,9 @@ export function UseRow({ use }: { use: UseView }) {
           {use.hidden && <HiddenPill />}
         </div>
         {use.link && (
-          <p className="text-ink-muted truncate font-mono text-[11.5px]">{linkLabel(use.link)}</p>
+          <p className="min-w-0 text-[11.5px]">
+            <UseLinkOut link={use.link} />
+          </p>
         )}
       </div>
       <div className="text-ink-light hidden min-w-0 text-xs sm:block">

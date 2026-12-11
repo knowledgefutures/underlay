@@ -4,7 +4,7 @@ import { Link, useLoaderData, useRevalidator } from 'react-router'
 import BaseLayout from '~/components/BaseLayout'
 import StarButton from '~/components/StarButton'
 import { Alert, Button } from '~/components/ui'
-import { linkLabel, MadeBy, PrivatePill, UseImage, type UseView } from '~/components/uses'
+import { MadeBy, PrivatePill, UseImage, UseLinkOut, type UseView } from '~/components/uses'
 import UseWebhookPanel from '~/components/UseWebhookPanel'
 import { formatDate } from '~/lib/format'
 
@@ -51,14 +51,9 @@ export default function UsePage() {
               {!use.public && <PrivatePill />}
             </div>
             {use.link && (
-              <a
-                href={use.link}
-                target="_blank"
-                rel="noopener noreferrer nofollow"
-                className="text-link mt-1 inline-block font-mono text-sm break-all hover:underline"
-              >
-                {linkLabel(use.link)}
-              </a>
+              <p className="mt-1 text-sm">
+                <UseLinkOut link={use.link} />
+              </p>
             )}
           </div>
           {/* Quiet text actions, as on a collection's header; deleting is on the edit page. */}

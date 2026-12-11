@@ -383,6 +383,8 @@ try {
       path: '/org/authors/used-by',
       status: 200,
       has: [
+        'href="https://atlas.example.org/" target="_blank" rel="noopener noreferrer nofollow ugc"',
+        '(opens in a new tab)',
         'Used by — org/authors',
         'Built using this collection',
         'Authors Atlas',
