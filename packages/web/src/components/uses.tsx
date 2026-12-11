@@ -74,12 +74,21 @@ export function UseLinkOut({ link, className = '' }: { link: string; className?:
       href={link}
       target="_blank"
       rel="noopener noreferrer nofollow ugc"
-      className={`text-link relative z-10 inline-flex max-w-full items-baseline gap-1 font-mono hover:underline ${className}`}
+      className={`text-link relative z-10 inline-flex max-w-full items-center gap-[0.25em] font-mono hover:underline ${className}`}
     >
       <span className="truncate">{linkLabel(link)}</span>
-      <span aria-hidden="true" className="shrink-0">
-        ↗
-      </span>
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.25"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-[0.9em] w-[0.9em] shrink-0"
+      >
+        <path d="M7 17 17 7M8 7h9v9" />
+      </svg>
       <span className="sr-only"> (opens in a new tab)</span>
     </a>
   )
@@ -264,7 +273,9 @@ export function UseRow({ use }: { use: UseView }) {
 }
 
 /** A use in the org page's sidebar: thumbnail, name, who made it. */
-export function UseSideRow({ use }: { use: UseView }) {
+export function UseSideRow({ use, org }: { use: UseView; org?: string }) {
+  // On an org's page its own uses needn't say whose they are.
+  const byOther = use.org?.slug !== org
   return (
     <li className="group relative grid grid-cols-[36px_minmax(0,1fr)] items-center gap-2.5 py-1.5">
       <div className="border-rule rounded-surface relative h-9 w-9 overflow-hidden border">
@@ -281,8 +292,14 @@ export function UseSideRow({ use }: { use: UseView }) {
           {!use.public && <PrivatePill />}
           {use.hidden && <HiddenPill />}
         </div>
-        <span className="text-ink-muted block truncate text-xs">
-          <MadeBy use={use} link={false} />
+        <span className="text-ink-muted flex min-w-0 items-center gap-1.5 text-xs">
+          {use.link && <UseLinkOut link={use.link} className="min-w-0 text-[11.5px]" />}
+          {use.link && byOther && <span aria-hidden="true">·</span>}
+          {(byOther || !use.link) && (
+            <span className="truncate">
+              <MadeBy use={use} link={false} />
+            </span>
+          )}
         </span>
       </div>
     </li>

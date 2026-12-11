@@ -847,7 +847,7 @@ export function UsedBySidebar({
       {pinned.length > 0 && (
         <ul>
           {pinned.map((u) => (
-            <UseSideRow key={u.id} use={u} />
+            <UseSideRow key={u.id} use={u} org={owner} />
           ))}
         </ul>
       )}
