@@ -71,6 +71,7 @@ export const linkLabel = (link: string) =>
 export function UseLinkOut({ link, className = '' }: { link: string; className?: string }) {
   return (
     <a
+      data-link-out
       href={link}
       target="_blank"
       rel="noopener noreferrer nofollow ugc"
@@ -85,7 +86,8 @@ export function UseLinkOut({ link, className = '' }: { link: string; className?:
         strokeWidth="2.25"
         strokeLinecap="round"
         strokeLinejoin="round"
-        className="h-[0.9em] w-[0.9em] shrink-0"
+        // Centered on the line box it sits a hair high against the mono font's x-height.
+        className="h-[0.9em] w-[0.9em] shrink-0 translate-y-px"
       >
         <path d="M7 17 17 7M8 7h9v9" />
       </svg>
@@ -197,7 +199,10 @@ export function UsesLine({ use, prefix = 'Uses ' }: { use: UseView; prefix?: str
 /** A use as a card: the whole card links to its page. */
 export function UseCard({ use }: { use: UseView }) {
   return (
-    <article className="group border-rule rounded-surface hover:border-ink-muted/60 relative flex min-w-0 flex-col overflow-hidden border bg-white/35 transition-colors hover:bg-white/60">
+    <article
+      data-use-card
+      className="group border-rule rounded-surface hover:border-ink-muted/60 relative flex min-w-0 flex-col overflow-hidden border bg-white/35 transition-colors hover:bg-white/60"
+    >
       <div className="border-rule relative aspect-[1.91/1] overflow-hidden border-b">
         <UseImage
           use={use}
@@ -210,6 +215,7 @@ export function UseCard({ use }: { use: UseView }) {
           <h3 className="min-w-0 text-[15px] leading-snug font-semibold">
             <Link
               to={`/uses/${use.id}`}
+              data-use-title
               className="text-ink underline-offset-3 group-hover:underline after:absolute after:inset-0 after:content-['']"
             >
               {use.name}
@@ -241,7 +247,10 @@ export function UseCard({ use }: { use: UseView }) {
 /** A use as a list row: thumbnail, name and link, the collections, who made it. */
 export function UseRow({ use }: { use: UseView }) {
   return (
-    <div className="group border-rule relative grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3.5 border-b px-1 py-2.5 sm:grid-cols-[40px_minmax(0,1.4fr)_minmax(0,1fr)_auto]">
+    <div
+      data-use-card
+      className="group border-rule relative grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3.5 border-b px-1 py-2.5 sm:grid-cols-[40px_minmax(0,1.4fr)_minmax(0,1fr)_auto]"
+    >
       <div className="border-rule rounded-surface relative h-10 w-10 overflow-hidden border">
         <UseImage use={use} sizes="40px" />
       </div>
@@ -249,6 +258,7 @@ export function UseRow({ use }: { use: UseView }) {
         <div className="flex items-baseline gap-2">
           <Link
             to={`/uses/${use.id}`}
+            data-use-title
             className="text-ink truncate text-sm font-semibold group-hover:underline after:absolute after:inset-0 after:content-['']"
           >
             {use.name}
@@ -277,7 +287,10 @@ export function UseSideRow({ use, org }: { use: UseView; org?: string }) {
   // On an org's page its own uses needn't say whose they are.
   const byOther = use.org?.slug !== org
   return (
-    <li className="group relative grid grid-cols-[36px_minmax(0,1fr)] items-center gap-2.5 py-1.5">
+    <li
+      data-use-card
+      className="group relative grid grid-cols-[36px_minmax(0,1fr)] items-center gap-2.5 py-1.5"
+    >
       <div className="border-rule rounded-surface relative h-9 w-9 overflow-hidden border">
         <UseImage use={use} sizes="36px" letter="text-sm" />
       </div>
@@ -285,6 +298,7 @@ export function UseSideRow({ use, org }: { use: UseView; org?: string }) {
         <div className="flex items-baseline gap-2">
           <Link
             to={`/uses/${use.id}`}
+            data-use-title
             className="text-ink truncate text-[13.5px] font-semibold group-hover:underline after:absolute after:inset-0 after:content-['']"
           >
             {use.name}

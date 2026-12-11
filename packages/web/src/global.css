@@ -367,3 +367,17 @@
   margin-top: 1.5rem;
   margin-bottom: 0.25rem;
 }
+
+/*
+ * A use's card, list row, or sidebar row is one link, to its page; its URL inside is a second
+ * link, out (components/uses.tsx). While the pointer is on the URL the card's own hover waits:
+ * its title's underline, and a card's background and border, so only the link under the
+ * pointer reacts.
+ */
+[data-use-card]:has([data-link-out]:hover) [data-use-title] {
+  text-decoration-line: none;
+}
+article[data-use-card]:has([data-link-out]:hover) {
+  background-color: rgb(255 255 255 / 0.35);
+  border-color: var(--color-rule);
+}
