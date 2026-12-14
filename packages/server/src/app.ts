@@ -165,7 +165,9 @@ export function createApp(setup: Setup) {
     const origin = new URL(config.appUrl).origin
     // Only a path on this site: an open redirect would hand sign-ins to anyone.
     const returnTo = c.req.query('return_to') ?? ''
-    const callbackURL = /^\/(?![/\\])/.test(returnTo) ? returnTo : '/dashboard'
+    // Absolute on our origin: Better Auth rejects relative paths with %-escapes (record URNs).
+    const target = /^\/(?![/\\])/.test(returnTo) ? new URL(returnTo, origin) : null
+    const callbackURL = target?.origin === origin ? target.href : `${origin}/dashboard`
     const headers = new Headers({
       'content-type': 'application/json',
       cookie: c.req.header('cookie') ?? '',

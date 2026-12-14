@@ -312,11 +312,14 @@ describe('better-auth on SQLite', () => {
       return JSON.parse(v!.value) as { callbackURL: string }
     }
     expect((await stateOf('/invitations/accept?token=t')).callbackURL).toBe(
-      '/invitations/accept?token=t',
+      'http://test/invitations/accept?token=t',
     )
-    expect((await stateOf('//evil.example/x')).callbackURL).toBe('/dashboard')
-    expect((await stateOf('/\\evil.example')).callbackURL).toBe('/dashboard')
-    expect((await stateOf('https://evil.example/')).callbackURL).toBe('/dashboard')
+    // Record pages carry %-escaped URNs, which Better Auth refuses as a relative path.
+    const record = '/elifepathways/mira/v/1.0.3/records/Evidence/urn%3Auuid%3A8f7f9f33'
+    expect((await stateOf(record)).callbackURL).toBe(`http://test${record}`)
+    expect((await stateOf('//evil.example/x')).callbackURL).toBe('http://test/dashboard')
+    expect((await stateOf('/\\evil.example')).callbackURL).toBe('http://test/dashboard')
+    expect((await stateOf('https://evil.example/')).callbackURL).toBe('http://test/dashboard')
   })
 })
 
