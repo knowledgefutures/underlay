@@ -208,20 +208,18 @@ export default function CollectionOverviewBody({
           )}
         </div>
 
-        {/* Use this data: declaring a use first, then the ways to read it. */}
-        <div className="mb-6">
-          <h3 className="text-ink-muted mb-2 text-xs font-semibold tracking-wide uppercase">
-            Use this data
-          </h3>
+        {/* Use this data: the button names the section, then the ways to read it. */}
+        <section className="mb-6" aria-label="Use this data">
           <div className="space-y-2 text-xs">
             <div className="pb-1">
               <ButtonLink
                 to={declare.to}
                 reloadDocument={declare.reload}
+                variant="secondary"
                 size="sm"
                 className="w-full"
               >
-                Use this collection
+                Use this data
               </ButtonLink>
               <p className="text-ink-muted mt-1.5">
                 Declare what you build with it to be listed under Used by, and get webhooks when it
@@ -252,7 +250,7 @@ export default function CollectionOverviewBody({
               </TokenLink>
             )}
           </div>
-        </div>
+        </section>
 
         {/* Stats */}
         {version && (

@@ -785,13 +785,18 @@ export function UseThisData({
   // The form offers this org's collections to tick.
   const declare = signedInHref(`/uses/new?from=${encodeURIComponent(owner)}`, !!currentUser)
   return (
-    <section>
-      <SideHeading id="use">Use this data</SideHeading>
+    <section id="use" aria-label="Use this data">
       <div className="flex flex-col gap-3">
-        {/* Uses first: what's built with the data is listed under Used by. */}
+        {/* The button is the section's name: what's built with the data is listed under Used by. */}
         <div>
-          <ButtonLink to={declare.to} reloadDocument={declare.reload} size="sm" className="w-full">
-            Declare new use
+          <ButtonLink
+            to={declare.to}
+            reloadDocument={declare.reload}
+            variant="secondary"
+            size="sm"
+            className="w-full"
+          >
+            Use this data
           </ButtonLink>
           <p className="text-ink-muted mt-1.5 text-xs">
             Building something with these collections? Declare it to be listed under Used by, and

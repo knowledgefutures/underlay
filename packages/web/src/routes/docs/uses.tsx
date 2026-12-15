@@ -136,8 +136,9 @@ export default function DocsUses() {
 
       <h2 id="declare-one">Declare one</h2>
       <p>
-        On underlay.org, choose <strong>Declare new use</strong> from the <strong>+</strong> menu,
-        or <strong>Use this collection</strong> on a collection&rsquo;s Used by tab. From code,{' '}
+        On underlay.org, choose <strong>Declare new use</strong> from the <strong>+</strong> menu,{' '}
+        <strong>Use this data</strong> in the sidebar of a collection or organization page, or{' '}
+        <strong>Use this collection</strong> on a collection&rsquo;s Used by tab. From code,{' '}
         <code>POST /api/uses</code>:
       </p>
       <CodeBlock>{declareReq}</CodeBlock>
