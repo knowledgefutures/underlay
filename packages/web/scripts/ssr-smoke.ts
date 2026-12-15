@@ -357,7 +357,7 @@ try {
     {
       path: '/org',
       status: 200,
-      has: ['Used by', 'Authors Atlas', 'All 1', 'Declare new use'],
+      has: ['Used by', 'Authors Atlas', 'All 1', 'Use this data'],
       lacks: ['Review Tool', 'Edit pins'],
     },
     {
@@ -453,11 +453,7 @@ try {
     {
       path: '/org/authors',
       status: 200,
-      has: [
-        'Use this data',
-        'Use this collection',
-        '/login?return_to=%2Fuses%2Fnew%3Fcollection%3Dorg%252Fauthors',
-      ],
+      has: ['Use this data', '/login?return_to=%2Fuses%2Fnew%3Fcollection%3Dorg%252Fauthors'],
       lacks: ['>Subscribe<'],
     },
     {
@@ -466,7 +462,7 @@ try {
       has: ['/uses/new?collection=org%2Fauthors'],
       user: 'u1',
     },
-    // The org page's Declare new use offers its collections to tick.
+    // The org page's Use this data offers its collections to tick.
     { path: '/org', status: 200, has: ['/uses/new?from=org'], user: 'u1' },
     {
       path: '/uses/new?from=org',
