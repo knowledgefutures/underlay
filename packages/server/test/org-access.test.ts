@@ -178,6 +178,14 @@ describe('memberRole and manageRole', () => {
       false,
     ],
     [
+      "KF admin's key made for org1: KF admins act unscoped",
+      key('kf', 'admin', { onlyOrgId: 'org1' }),
+      null,
+      null,
+      null,
+      false,
+    ],
+    [
       "KF admin's key made for org2",
       key('kf', 'admin', { onlyOrgId: 'org2' }),
       null,

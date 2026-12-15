@@ -112,15 +112,15 @@ export async function memberRole(
 }
 
 /**
- * Whether the caller is a KF admin acting in person: a session or their own admin key,
- * reaching this org, not an org's key or one confined to collections. The cached profile
+ * Whether the caller is a KF admin acting in person: a session or their own unscoped
+ * admin key, not an org's key, one made for an org, or one confined to collections. The cached profile
  * screens everyone else out without a call to KF Auth; a cached admin is confirmed fresh
  * (kf.role), so a revoked admin is refused at once. KF Auth down: refused.
  */
-async function actsAsKfAdmin(c: Context<AppEnv>, orgId: string): Promise<boolean> {
+async function actsAsKfAdmin(c: Context<AppEnv>): Promise<boolean> {
   const p = c.var.principal
   const kf = c.var.kf
-  if (!p || !kf || p.orgId || p.collectionIds || !reachesOrg(p, orgId)) return false
+  if (!p || !kf || p.orgId || p.onlyOrgId || p.collectionIds) return false
   if (p.scope !== 'session' && p.scope !== 'admin') return false
   const { cache, waitUntil } = c.var.ports
   const cached = await kf.profile(p.userId, { cache, waitUntil })
@@ -140,7 +140,7 @@ export async function manageRole(
   orgId: string,
 ): Promise<{ role: string | null; member: string | null; kfAdmin: boolean }> {
   const member = await memberRole(c, orgId, { write: true })
-  if (member === 'owner' || !(await actsAsKfAdmin(c, orgId)))
+  if (member === 'owner' || !(await actsAsKfAdmin(c)))
     return { role: member, member, kfAdmin: false }
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD')
     console.log({

@@ -241,6 +241,17 @@ describe('removing and leaving', () => {
     expect((await remove('a1', 'a1')).status).toBe(422)
   })
 
+  it('leaving takes a session or an admin key', async () => {
+    const { call, idOf, roleOf } = await org()
+    const leave = async (key: string) =>
+      call(`/api/accounts/org/members/${await idOf('m1')}`, { method: 'DELETE', user: 'm1', key })
+    expect((await leave('read')).status).toBe(403)
+    expect((await leave('write')).status).toBe(403)
+    expect(await roleOf('m1')).toBe('member')
+    expect((await leave('admin')).status).toBe(200)
+    expect(await roleOf('m1')).toBeNull()
+  })
+
   it("an outsider can't tell whether a member id exists", async () => {
     const { call } = await org()
     const res = await call('/api/accounts/org/members/nope', { method: 'DELETE', user: 'x' })

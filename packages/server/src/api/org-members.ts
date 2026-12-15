@@ -299,10 +299,15 @@ export function orgMemberRoutes() {
           eq(schema.member.id, target.id),
           eq(schema.member.organizationId, ctx.org.id),
           role === 'owner' ? undefined : notLastOwner(ctx.org.id),
+          // Still not an owner, for an admin: one may have been made since it was read.
+          ctx.role === 'owner' ? undefined : ne(schema.member.role, 'owner'),
         ),
       )
       .returning({ id: schema.member.id })
-    if (!changed.length) return jsonError(c, 422, LAST_OWNER)
+    if (!changed.length)
+      return ctx.role === 'owner'
+        ? jsonError(c, 422, LAST_OWNER)
+        : jsonError(c, 403, "Only an owner can change an owner's role or make an owner")
     return c.json({ id: target.id, role })
   })
 
@@ -314,12 +319,20 @@ export function orgMemberRoutes() {
     if (!org) return jsonError(c, 404, 'Organization not found')
     const target = await memberById(c, org.id, c.req.param('memberId'))
     const self = target?.userId === userId
-    if (!self) {
+    // An admin removes only non-owners; leaving, or an owner, is checked for the last owner.
+    let onlyNonOwners = false
+    if (self) {
+      // Leaving takes a session or an admin key, as better-auth's leave took a session.
+      const scope = c.var.principal!.scope
+      if (scope !== 'session' && scope !== 'admin')
+        return jsonError(c, 403, 'Leave with a session or an admin key')
+    } else {
       const { role } = await manageRole(c, org.id)
       if (!isAdmin(role)) return jsonError(c, 403, 'Must be an owner or admin to remove members')
       if (!target) return jsonError(c, 404, 'Member not found')
       if (target.role === 'owner' && role !== 'owner')
         return jsonError(c, 403, 'Only an owner can remove an owner')
+      onlyNonOwners = role !== 'owner'
     }
     const gone = await c.var.ports.db
       .delete(schema.member)
@@ -328,10 +341,15 @@ export function orgMemberRoutes() {
           eq(schema.member.id, target!.id),
           eq(schema.member.organizationId, org.id),
           notLastOwner(org.id),
+          // Still not an owner, for an admin: one may have been made since it was read.
+          onlyNonOwners ? ne(schema.member.role, 'owner') : undefined,
         ),
       )
       .returning({ id: schema.member.id })
-    if (!gone.length) return jsonError(c, 422, LAST_OWNER)
+    if (!gone.length)
+      return onlyNonOwners
+        ? jsonError(c, 403, 'Only an owner can remove an owner')
+        : jsonError(c, 422, LAST_OWNER)
     return c.json({ ok: true })
   })
 
