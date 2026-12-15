@@ -18,7 +18,7 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 
 import type { Principal } from '../api/access.js'
-import { capRole, reachesOrg } from '../api/access.js'
+import { isAdmin, memberRoles } from '../api/access.js'
 import { chunks } from '../db/chunks.js'
 import * as schema from '../db/schema.js'
 import { deleteOrgAvatars } from '../lib/avatars.js'
@@ -60,14 +60,9 @@ export const anonymous: Viewer = { userId: null, roles: new Map() }
 export async function viewerOf(db: Db, p: Principal | null): Promise<Viewer> {
   if (!p) return anonymous
   if (p.collectionIds) return { userId: null, roles: new Map() }
-  if (p.orgId) return { userId: null, roles: new Map([[p.orgId, capRole(p, 'owner')!]]) }
-  const rows = await db
-    .select({ org: schema.member.organizationId, role: schema.member.role })
-    .from(schema.member)
-    .where(eq(schema.member.userId, p.userId))
-  const roles = new Map<string, string>()
-  for (const r of rows) if (reachesOrg(p, r.org)) roles.set(r.org, capRole(p, r.role)!)
-  return { userId: p.userId, roles }
+  // Membership only (access.ts memberRoles): these roles read the orgs' private uses.
+  const roles = await memberRoles(db, p)
+  return { userId: p.orgId ? null : p.userId, roles }
 }
 
 /** The org roles of several people at once. */
@@ -90,8 +85,6 @@ export async function rolesOf(
   }
   return out
 }
-
-const isAdminRole = (role: string | undefined) => role === 'owner' || role === 'admin'
 
 /** Whether someone with these roles can read the collection. */
 export const canReadCollection = (roles: Map<string, string>, c: Collection) =>
@@ -139,7 +132,7 @@ export function canSeeUse(v: Viewer, u: Use): boolean {
 
 /** Whether the viewer may edit or delete the use: its org's owners and admins, or its maker. */
 export function canManageUse(v: Viewer, u: Use): boolean {
-  if (u.organizationId) return isAdminRole(v.roles.get(u.organizationId))
+  if (u.organizationId) return isAdmin(v.roles.get(u.organizationId))
   return v.userId !== null && v.userId === u.madeBy
 }
 
@@ -443,7 +436,7 @@ export async function hideableFrom(
   viewer: Viewer,
   u: Use,
 ): Promise<{ slug: string; name: string; hidden: boolean }[]> {
-  const admin = [...viewer.roles].filter(([, r]) => isAdminRole(r)).map(([id]) => id)
+  const admin = [...viewer.roles].filter(([, r]) => isAdmin(r)).map(([id]) => id)
   if (admin.length === 0) return []
   const orgs = await db
     .selectDistinct({

@@ -21,25 +21,12 @@ import type { Db } from '../ports.js'
 import { collectionUsedByCount, viewerOf } from '../uses/uses.js'
 import { metadataOf } from '../v3/catalog.js'
 import { readStore, readView } from '../v3/read-cache.js'
-import { jsonError, type Principal, reachesOrg, requireCollection } from './access.js'
+import { jsonError, memberOrgIds, memberOrgsSql, memberRole, requireCollection } from './access.js'
 import { collectionArk } from './ark.js'
 import { membership } from './manage.js'
 import { isStarred } from './stars.js'
 
 type VersionRow = typeof schema.versions.$inferSelect
-
-/**
- * Org ids the principal acts as a member of: empty for anonymous or collection-scoped
- * keys, and only its organization for a key made for one.
- */
-async function memberOrgIds(db: Db, p: Principal | null): Promise<string[]> {
-  if (!p || p.collectionIds) return []
-  const rows = await db
-    .select({ id: schema.member.organizationId })
-    .from(schema.member)
-    .where(eq(schema.member.userId, p.userId))
-  return rows.map((r) => r.id).filter((id) => reachesOrg(p, id))
-}
 
 /** A version as a caller sees it in lists and the collection detail. */
 export function versionSummary(
@@ -149,15 +136,7 @@ export function collectionRoutes() {
     const orgIds = await memberOrgIds(db, p)
 
     // A subquery, not the list: D1 binds at most 100 parameters per statement.
-    const myOrgs = db
-      .select({ id: schema.member.organizationId })
-      .from(schema.member)
-      .where(
-        and(
-          eq(schema.member.userId, p?.userId ?? ''),
-          p?.onlyOrgId ? eq(schema.member.organizationId, p.onlyOrgId) : undefined,
-        ),
-      )
+    const myOrgs = memberOrgsSql(p) ?? sql`(NULL)`
     const visible = mine
       ? inArray(schema.collections.organizationId, myOrgs)
       : eq(schema.collections.public, true)
@@ -552,11 +531,8 @@ export function collectionRoutes() {
       .innerJoin(schema.user, eq(schema.user.id, schema.member.userId))
       .where(eq(schema.member.organizationId, org.id))
     const p = c.var.principal
-    const inside =
-      !!p &&
-      !p.collectionIds &&
-      reachesOrg(p, org.id) &&
-      (p.orgId === org.id || members.some((m) => m.userId === p.userId))
+    // Membership only: a KF admin manages members on the roster (org-members.ts).
+    const inside = !!p && (await memberRole(c, org.id)) !== null
     if (!inside) {
       return c.json(members.filter((m) => m.publicMembership).map((m) => ({ displayName: m.name })))
     }

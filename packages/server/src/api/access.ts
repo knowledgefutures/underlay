@@ -1,11 +1,26 @@
 /**
- * Who is calling, and what they may do with a collection.
+ * Who is calling, and what they may do with an organization or a collection. Every
+ * authorization question about orgs is answered here; routes don't read `member` rows
+ * themselves.
+ *
+ * Two questions, kept apart on purpose:
+ *
+ * - memberRole: the caller's role as a member. It decides what they may read and write in
+ *   the org: its private collections, uses, keys and storage. Membership only.
+ * - manageRole: the role they manage the org's settings with (profile, logo, ARK, members,
+ *   invitations, deletion). The same, except that a KF admin (KF Auth role 'admin') acting
+ *   in person manages every org as an owner. That never widens what they read: an org's
+ *   private data stays its members'.
+ *
+ * Keys: an org-owned key acts as its org's owner, a person's key with its holder's role,
+ * and either is capped by its scope (capRole). A key confined to some collections is no
+ * one in the org, and a key made for one org is no one in any other (reachesOrg).
  *
  * Authorization happens once per request: the collection's visibility and the
  * caller's membership pick which sets the caller may read (edge-redesign.md,
  * Read path). Nothing below filters individual records.
  */
-import { and, eq } from 'drizzle-orm'
+import { and, eq, type SQL, sql } from 'drizzle-orm'
 import type { Context } from 'hono'
 
 import type { AppEnv } from '../app.js'
@@ -44,7 +59,142 @@ export function capRole(p: Principal, role: string | null): string | null {
 }
 
 /** An org role that manages its collections: visibility, ARKs, webhooks, transfer. */
-export const isAdmin = (role: string | null) => role === 'owner' || role === 'admin'
+export const isAdmin = (role: string | null | undefined) => role === 'owner' || role === 'admin'
+
+export type OrgRole = 'owner' | 'admin' | 'member'
+export const ORG_ROLES: readonly OrgRole[] = ['owner', 'admin', 'member']
+export const isOrgRole = (v: unknown): v is OrgRole => ORG_ROLES.includes(v as OrgRole)
+
+/**
+ * The role a user holds in an org by their membership row, with no key or KF admin
+ * applied. A fact about someone, not an authorization answer: use memberRole or
+ * manageRole for the caller.
+ */
+export async function roleOfUser(db: Db, orgId: string, userId: string): Promise<string | null> {
+  const [m] = await db
+    .select({ role: schema.member.role })
+    .from(schema.member)
+    .where(and(eq(schema.member.organizationId, orgId), eq(schema.member.userId, userId)))
+    .limit(1)
+  return m?.role ?? null
+}
+
+/**
+ * The role a principal holds in an org before its key's scope caps it: null when its key
+ * doesn't reach the org. A key confined to some collections reaches the org only for one
+ * of those (`collectionId`).
+ */
+async function heldRole(
+  db: Db,
+  p: Principal,
+  orgId: string,
+  collectionId?: string,
+): Promise<string | null> {
+  if (!reachesOrg(p, orgId)) return null
+  if (p.collectionIds && !(collectionId && p.collectionIds.includes(collectionId))) return null
+  // reachesOrg: an org-owned key reaches its own org only.
+  if (p.orgId) return 'owner'
+  return roleOfUser(db, orgId, p.userId)
+}
+
+/**
+ * The caller's role in an org as a member, capped by its key (capRole); null for anyone
+ * else. With `write`, a read-only key is no one: for routes that change something.
+ */
+export async function memberRole(
+  c: Context<AppEnv>,
+  orgId: string,
+  opts: { write?: boolean } = {},
+): Promise<string | null> {
+  const p = c.var.principal
+  if (!p || (opts.write && p.scope === 'read')) return null
+  return capRole(p, await heldRole(c.var.ports.db, p, orgId))
+}
+
+/**
+ * Whether the caller is a KF admin acting in person: a session or their own admin key,
+ * reaching this org, not an org's key or one confined to collections. The cached profile
+ * screens everyone else out without a call to KF Auth; a cached admin is confirmed fresh
+ * (kf.role), so a revoked admin is refused at once. KF Auth down: refused.
+ */
+async function actsAsKfAdmin(c: Context<AppEnv>, orgId: string): Promise<boolean> {
+  const p = c.var.principal
+  const kf = c.var.kf
+  if (!p || !kf || p.orgId || p.collectionIds || !reachesOrg(p, orgId)) return false
+  if (p.scope !== 'session' && p.scope !== 'admin') return false
+  const { cache, waitUntil } = c.var.ports
+  const cached = await kf.profile(p.userId, { cache, waitUntil })
+  if (cached?.role !== 'admin') return false
+  return (await kf.role(p.userId)) === 'admin'
+}
+
+/**
+ * The role the caller manages an org's settings with (`role`): their member role
+ * (memberRole, write), or 'owner' for a KF admin acting in person. `member` is the member
+ * role alone, for a setting that shows the org's private data. Only routes that manage
+ * the org's settings call this; nothing that reads its data does. KF Auth is asked only
+ * when membership gives less than owner. A KF admin's change is logged.
+ */
+export async function manageRole(
+  c: Context<AppEnv>,
+  orgId: string,
+): Promise<{ role: string | null; member: string | null; kfAdmin: boolean }> {
+  const member = await memberRole(c, orgId, { write: true })
+  if (member === 'owner' || !(await actsAsKfAdmin(c, orgId)))
+    return { role: member, member, kfAdmin: false }
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD')
+    console.log({
+      event: 'kf-admin.org',
+      user: c.var.principal!.userId,
+      org: orgId,
+      method: c.req.method,
+      path: c.req.path,
+      memberRole: member,
+    })
+  return { role: 'owner', member, kfAdmin: true }
+}
+
+/**
+ * The caller's role in each org they're a member of, capped by their key: memberRole for
+ * every org at once. Empty for anyone else or a key confined to some collections.
+ */
+export async function memberRoles(db: Db, p: Principal | null): Promise<Map<string, string>> {
+  const roles = new Map<string, string>()
+  if (!p || p.collectionIds) return roles
+  if (p.orgId) return roles.set(p.orgId, capRole(p, 'owner')!)
+  const rows = await db
+    .select({ org: schema.member.organizationId, role: schema.member.role })
+    .from(schema.member)
+    .where(eq(schema.member.userId, p.userId))
+  for (const r of rows) if (reachesOrg(p, r.org)) roles.set(r.org, capRole(p, r.role)!)
+  return roles
+}
+
+/**
+ * The orgs whose private data the caller reads as a member: none for anyone else or a key
+ * confined to some collections, its own org for an org's key, only the one a key was made
+ * for. A list: for a short `includes`.
+ */
+export async function memberOrgIds(db: Db, p: Principal | null): Promise<string[]> {
+  if (!p || p.collectionIds) return []
+  if (p.orgId) return [p.orgId]
+  const rows = await db
+    .select({ id: schema.member.organizationId })
+    .from(schema.member)
+    .where(eq(schema.member.userId, p.userId))
+  return rows.map((r) => r.id).filter((id) => reachesOrg(p, id))
+}
+
+/**
+ * memberOrgIds as a SQL subquery, `(…)`, for `IN`: D1 binds at most 100 parameters, and a
+ * person can belong to more orgs. Null when there are none.
+ */
+export function memberOrgsSql(p: Principal | null): SQL | null {
+  if (!p || p.collectionIds) return null
+  if (p.orgId) return sql`(${p.orgId})`
+  const only = p.onlyOrgId ? sql` AND ${schema.member.organizationId} = ${p.onlyOrgId}` : sql``
+  return sql`(SELECT ${schema.member.organizationId} FROM ${schema.member} WHERE ${schema.member.userId} = ${p.userId}${only})`
+}
 
 /**
  * 403 for a key confined to some collections, on a route that manages a
@@ -113,31 +263,10 @@ export async function collectionAccess(
     .limit(1)
   if (!row || row.collection.deletedAt) return null
 
-  let isMember = false
-  let role: string | null = null
-  if (principal) {
-    const keyCovers =
-      (principal.collectionIds === null || principal.collectionIds.includes(row.collection.id)) &&
-      reachesOrg(principal, row.owner.id)
-    if (keyCovers && principal.orgId) {
-      isMember = principal.orgId === row.owner.id
-      // An org-owned key acts with the org's authority, as far as its scope goes.
-      if (isMember) role = capRole(principal, 'owner')
-    } else if (keyCovers) {
-      const [m] = await db
-        .select({ id: schema.member.id, role: schema.member.role })
-        .from(schema.member)
-        .where(
-          and(
-            eq(schema.member.organizationId, row.owner.id),
-            eq(schema.member.userId, principal.userId),
-          ),
-        )
-        .limit(1)
-      isMember = !!m
-      role = capRole(principal, m?.role ?? null)
-    }
-  }
+  // Membership only: a KF admin who isn't a member reads as the public does.
+  const held = principal ? await heldRole(db, principal, row.owner.id, row.collection.id) : null
+  const isMember = held !== null
+  const role = principal ? capRole(principal, held) : null
   const canRead = row.collection.public || isMember
   const canWrite = isMember && principal !== null && principal.scope !== 'read'
   return {

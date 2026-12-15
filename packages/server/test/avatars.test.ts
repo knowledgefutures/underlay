@@ -36,7 +36,11 @@ function avatarApp(h: Harness) {
     c.set('ports', h.ports)
     c.set('config', { appUrl: 'https://ul.test', deployment: 'test' })
     const user = c.req.header('x-test-user')
-    const scope = (c.req.header('x-test-scope') ?? 'session') as 'session' | 'read' | 'write'
+    const scope = (c.req.header('x-test-scope') ?? 'session') as
+      | 'session'
+      | 'read'
+      | 'write'
+      | 'admin'
     const cols = c.req.header('x-test-collections')
     const org = c.req.header('x-test-org')
     c.set(
@@ -212,6 +216,8 @@ describe('org avatars', () => {
       { user: 'u-member' },
       { user: 'stranger' },
       { user: 'u1', scope: 'read' },
+      // A write key acts as a member (capRole), as on the org's other account routes.
+      { user: 'u1', scope: 'write' },
       { user: 'u1', scope: 'write', collections: 'c1' },
       { user: 'u1', scope: 'write', org: 'some-other-org' },
       // Org-owned keys are not a user, as on the org's other account routes.
@@ -221,8 +227,8 @@ describe('org avatars', () => {
       expect((await remove(o)).status, JSON.stringify(o)).toBe(403)
     }
     expect(store.objects.size).toBe(0)
-    // An owner's unscoped personal key can, and so can an admin.
-    expect((await upload(png(), 'image/png', { user: 'u1', scope: 'write' })).status).toBe(200)
+    // An owner's unscoped admin key can, and so can an admin.
+    expect((await upload(png(), 'image/png', { user: 'u1', scope: 'admin' })).status).toBe(200)
     expect((await upload(png(), 'image/png', { user: 'u-admin' })).status).toBe(200)
     expect((await remove({ user: 'u-admin' })).status).toBe(200)
   })

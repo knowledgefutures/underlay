@@ -106,19 +106,47 @@ export type RenderPage = ((
   buildId?: string
 }
 
+/**
+ * better-auth's organization routes check membership themselves, apart from access.ts, and
+ * skip Underlay's rules (slugs, logos, an org that still holds collections). Two stay open:
+ * making an org (its hooks check the KF account, auth.ts) and listing your own. The others
+ * are refused, the ones the account and roster routes replace with a pointer to them. The
+ * path is normalized first, so `//`, case or escapes can't reach a route this would refuse.
+ */
+const OPEN_ORG_ROUTES = new Set(['create', 'list'])
+const MOVED_ORG_ROUTES: Record<string, string> = {
+  update: 'Update an organization with PATCH /api/accounts/:slug',
+  delete: 'Delete an organization with DELETE /api/accounts/:slug',
+  'list-members': 'List members with GET /api/accounts/:slug/roster',
+  'list-invitations': 'List invitations with GET /api/accounts/:slug/roster',
+  'update-member-role': 'Change a role with PATCH /api/accounts/:slug/members/:memberId',
+  'remove-member': 'Remove a member with DELETE /api/accounts/:slug/members/:memberId',
+  leave: 'Leave with DELETE /api/accounts/:slug/members/:memberId (your own)',
+  'invite-member': 'Invite with POST /api/accounts/:slug/invitations',
+  'cancel-invitation': 'Cancel with DELETE /api/accounts/:slug/invitations/:id',
+  'accept-invitation': 'Accept with POST /api/accounts/invitations/accept',
+}
+
+/** Why an /api/auth path is refused, for an organization route that isn't open; else null. */
+export function closedOrgRoute(path: string): string | null {
+  let p = path
+  try {
+    p = decodeURIComponent(path)
+  } catch {
+    return 'Not found'
+  }
+  const parts = p.toLowerCase().split('/').filter(Boolean)
+  const at = parts.indexOf('organization')
+  if (at === -1) return null
+  const route = parts.slice(at + 1).join('/')
+  if (OPEN_ORG_ROUTES.has(route)) return null
+  return MOVED_ORG_ROUTES[route] ?? 'Not found'
+}
+
 export function createApp(setup: Setup) {
   const app = new Hono<AppEnv>()
   /** Requests the page renderer makes to this app in-process, with their page's context. */
   const inProcess = new WeakMap<Request, PageContext>()
-
-  // better-auth's org update and delete skip Underlay's rules (slugs, logos, the
-  // check that an org holds no collections). The account routes do both.
-  app.post('/api/auth/organization/update', (c) =>
-    c.json({ error: 'Update an organization with PATCH /api/accounts/:slug' }, 404),
-  )
-  app.post('/api/auth/organization/delete', (c) =>
-    c.json({ error: 'Delete an organization with DELETE /api/accounts/:slug' }, 404),
-  )
 
   // Sized org images: public, so before the session is read (api/images.ts).
   app.route(
@@ -136,6 +164,8 @@ export function createApp(setup: Setup) {
   })
 
   app.on(['GET', 'POST'], '/api/auth/*', (c) => {
+    const closed = closedOrgRoute(c.req.path)
+    if (closed) return c.json({ error: closed, statusCode: 404 }, 404)
     const { authHandler } = setup(c)
     return authHandler
       ? authHandler(c.req.raw)

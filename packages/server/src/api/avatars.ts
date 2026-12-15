@@ -10,8 +10,9 @@
  *   POST   /api/accounts/:owner/cover     the same, for the page's cover image
  *   DELETE /api/accounts/:owner/cover
  *
- * Owners of the org only, as for its other account routes: a session or an
- * unscoped personal key. Read-only, collection-scoped and org-owned keys can't.
+ * Owners and admins of the org, and KF admins, as for its other account routes: a
+ * session or an unscoped admin key (a write key acts as a member). Read-only,
+ * collection-scoped and org-owned keys can't.
  */
 import { eq } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
@@ -20,8 +21,8 @@ import type { AppEnv } from '../app.js'
 import * as schema from '../db/schema.js'
 import { avatarFolder, deleteOwnedAvatar, sniffRaster } from '../lib/avatars.js'
 import type { PublicAssets } from '../ports.js'
-import { isAdmin, jsonError } from './access.js'
-import { orgBySlug, requireUser, roleIn } from './accounts.js'
+import { isAdmin, jsonError, manageRole } from './access.js'
+import { orgBySlug, requireUser } from './accounts.js'
 import { BodyTooLarge, readBytes } from './body.js'
 
 /** Logos show at a couple of hundred pixels; GitHub caps profile pictures at 1 MB too. */
@@ -56,13 +57,14 @@ const KINDS: ImageKind[] = [
   },
 ]
 
-/** The org, when the caller is its owner or admin; otherwise the error response. */
+/** The org, when the caller is its owner or admin, or a KF admin; otherwise the error. */
 async function ownedOrg(c: Context<AppEnv>, noun: string): Promise<Org | Response> {
   const userId = requireUser(c, true)
   if (userId instanceof Response) return userId
   const org = await orgBySlug(c, c.req.param('owner') ?? '')
   if (!org) return jsonError(c, 404, 'Organization not found')
-  if (!isAdmin(await roleIn(c, org.id, userId)))
+  // A write key acts as a member (capRole), as on the account routes.
+  if (!isAdmin((await manageRole(c, org.id)).role))
     return jsonError(c, 403, `Must be an owner or admin to update the organization ${noun}`)
   return org
 }

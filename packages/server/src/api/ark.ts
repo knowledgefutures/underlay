@@ -43,14 +43,13 @@ import { recordAt, schemaAt } from '../v3/catalog.js'
 import { readStore } from '../v3/read-cache.js'
 import { findVersion, getRecord, loadView, type VersionRow } from '../versions/view.js'
 import {
-  capRole,
   collectionAccess,
   type CollectionAccess,
   isAdmin,
   jsonError,
   keyCannotManage,
+  manageRole,
   type Principal,
-  reachesOrg,
 } from './access.js'
 import { stewardOnly } from './admin.js'
 
@@ -723,23 +722,9 @@ export function arkRoutes() {
     if (!org) return jsonError(c, 404, 'Org not found')
 
     // Owner or admin of the org, as in v1, acting with a session or an admin key
-    // (capRole). Scoped, read-only and write keys can't.
-    const p = c.var.principal
-    if (!p) return jsonError(c, 401, 'Authentication required')
-    let role: string | null = null
-    if (!p.collectionIds && p.scope !== 'read' && reachesOrg(p, org.id)) {
-      if (p.orgId) role = 'owner'
-      else {
-        const [m] = await db
-          .select({ role: schema.member.role })
-          .from(schema.member)
-          .where(and(eq(schema.member.organizationId, org.id), eq(schema.member.userId, p.userId)))
-          .limit(1)
-        role = m?.role ?? null
-      }
-      role = capRole(p, role)
-    }
-    if (role !== 'owner' && role !== 'admin') return jsonError(c, 403, 'Forbidden')
+    // (capRole), or a KF admin (manageRole). Scoped, read-only and write keys can't.
+    if (!c.var.principal) return jsonError(c, 401, 'Authentication required')
+    if (!isAdmin((await manageRole(c, org.id)).role)) return jsonError(c, 403, 'Forbidden')
 
     // Whether a NAAN is registered to the org can't be checked here, but it must
     // not collide with the instance's own NAAN or another org's claim — ARK

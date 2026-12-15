@@ -25,38 +25,25 @@ import { headView, metadataOf } from '../v3/catalog.js'
 import { commitV3Metadata } from '../v3/commit.js'
 import { commitVersion } from '../versions/commit.js'
 import { createCollectionRows, forkCollection } from '../versions/fork.js'
-import {
-  capRole,
-  isAdmin,
-  jsonError,
-  keyCannotManage,
-  reachesOrg,
-  requireCollection,
-} from './access.js'
+import { isAdmin, jsonError, keyCannotManage, memberRole, requireCollection } from './access.js'
 import { arkTombstoneFor, ensureCollectionArk } from './ark.js'
 import { readJson } from './body.js'
 
 /** A metadata patch, like a push's opening body, is at most 8 MB. */
 const MAX_METADATA_BODY = 8 * 1024 * 1024
 
-/** The org named `orgSlug` and the caller's role in it (null when not a member). */
+/**
+ * The org named `orgSlug` and the caller's role in it as a member, for a change (null when
+ * not a member, or a read-only key). Membership only: these routes reach the org's data.
+ */
 export async function membership(c: Context<AppEnv>, orgSlug: string) {
-  const p = c.var.principal
   const [org] = await c.var.ports.db
     .select()
     .from(schema.organization)
     .where(eq(schema.organization.slug, orgSlug))
     .limit(1)
   if (!org) return { org: null, role: null }
-  if (!p || p.collectionIds || p.scope === 'read') return { org, role: null }
-  if (!reachesOrg(p, org.id)) return { org, role: null }
-  if (p.orgId) return { org, role: capRole(p, 'owner') }
-  const [m] = await c.var.ports.db
-    .select({ role: schema.member.role })
-    .from(schema.member)
-    .where(and(eq(schema.member.organizationId, org.id), eq(schema.member.userId, p.userId)))
-    .limit(1)
-  return { org, role: capRole(p, m?.role ?? null) }
+  return { org, role: await memberRole(c, org.id, { write: true }) }
 }
 
 export { isAdmin }

@@ -38,6 +38,11 @@ function arkApp(h: Harness) {
     // 'steward' is a KF admin (api/admin.ts stewardOnly); everyone else is not.
     c.set('kf', {
       role: async (id: string) => (id === 'steward' ? 'admin' : 'user'),
+      profile: async (id: string) => ({
+        name: id,
+        image: null,
+        role: id === 'steward' ? 'admin' : 'user',
+      }),
     } as unknown as Kf)
     await next()
   })

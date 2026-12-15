@@ -22,7 +22,7 @@ import * as schema from '../db/schema.js'
 import { schemaAt, schemasOf } from '../v3/catalog.js'
 import { readStore, readView } from '../v3/read-cache.js'
 import { findVersion, loadView } from '../versions/view.js'
-import { jsonError, requireCollection } from './access.js'
+import { jsonError, memberOrgsSql, requireCollection } from './access.js'
 import { stewardOnly } from './admin.js'
 
 const MAX_LABEL_LENGTH = 100
@@ -32,11 +32,7 @@ const MAX_LABEL_LENGTH = 100
  * list: D1 binds at most 100 parameters, and a user can belong to more orgs.
  */
 function callerOrgs(c: Context<AppEnv>): SQL | null {
-  const p = c.var.principal
-  if (!p || p.collectionIds) return null
-  if (p.orgId) return sql`(${p.orgId})`
-  const only = p.onlyOrgId ? sql` AND ${schema.member.organizationId} = ${p.onlyOrgId}` : sql``
-  return sql`(SELECT ${schema.member.organizationId} FROM ${schema.member} WHERE ${schema.member.userId} = ${p.userId}${only})`
+  return memberOrgsSql(c.var.principal)
 }
 
 /** A SQL condition: this schema hash is visible to the caller. */

@@ -28,7 +28,7 @@ import * as schema from '../db/schema.js'
 import { deleteOrgAvatars } from '../lib/avatars.js'
 import { validateOrgSlug } from '../lib/slug.js'
 import { forgetUses } from '../uses/uses.js'
-import { capRole, isAdmin, jsonError } from './access.js'
+import { isAdmin, jsonError, manageRole, roleOfUser } from './access.js'
 
 /**
  * The calling user, for account routes: a session or an unscoped personal key
@@ -52,15 +52,6 @@ export async function orgBySlug(c: Context<AppEnv>, slug: string) {
     .where(eq(schema.organization.slug, slug))
     .limit(1)
   return org ?? null
-}
-
-export async function roleIn(c: Context<AppEnv>, orgId: string, userId: string) {
-  const [m] = await c.var.ports.db
-    .select({ role: schema.member.role })
-    .from(schema.member)
-    .where(and(eq(schema.member.organizationId, orgId), eq(schema.member.userId, userId)))
-    .limit(1)
-  return m?.role ?? null
 }
 
 /** Collections an org still holds (soft-deleted ones excluded). */
@@ -228,7 +219,7 @@ export function accountRoutes() {
     ) {
       return jsonError(c, 404, 'Invitation is invalid or expired.')
     }
-    const existing = await roleIn(c, inv.invitation.organizationId, userId)
+    const existing = await roleOfUser(db, inv.invitation.organizationId, userId)
     await db.batch([
       db
         .update(schema.invitation)
@@ -255,8 +246,9 @@ export function accountRoutes() {
     if (userId instanceof Response) return userId
     const org = await orgBySlug(c, c.req.param('slug'))
     if (!org) return jsonError(c, 404, 'Organization not found')
-    // An owner or admin acting with a session or an admin key: a write key acts as a member.
-    const role = capRole(c.var.principal!, await roleIn(c, org.id, userId))
+    // An owner or admin acting with a session or an admin key (a write key acts as a
+    // member), or a KF admin (access.ts manageRole).
+    const { role, member } = await manageRole(c, org.id)
     if (!isAdmin(role)) {
       return jsonError(c, 403, 'Must be an owner or admin to update the organization')
     }
@@ -301,6 +293,10 @@ export function accountRoutes() {
       set.coverTint = body.coverTint
     }
     if (body.pinned !== undefined) {
+      // Pins are chosen from the collections the org's members see, private ones too: a KF
+      // admin who isn't a member sees only the public ones, so would drop the others.
+      if (!member)
+        return jsonError(c, 403, 'Join the organization to change its pinned collections')
       const pinned = body.pinned
       if (
         !Array.isArray(pinned) ||
@@ -362,8 +358,9 @@ export function accountRoutes() {
     if (userId instanceof Response) return userId
     const org = await orgBySlug(c, c.req.param('slug'))
     if (!org) return jsonError(c, 404, 'Organization not found')
-    // An owner acting with a session or an admin key: a write key acts as a member.
-    if (capRole(c.var.principal!, await roleIn(c, org.id, userId)) !== 'owner') {
+    // An owner acting with a session or an admin key (a write key acts as a member), or a
+    // KF admin (access.ts manageRole).
+    if ((await manageRole(c, org.id)).role !== 'owner') {
       return jsonError(c, 403, 'Must be an owner to delete the organization')
     }
     const held = await collectionCount(c, org.id)
