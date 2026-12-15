@@ -115,7 +115,9 @@ export async function memberRole(
  * Whether the caller is a KF admin acting in person: a session or their own unscoped
  * admin key, not an org's key, one made for an org, or one confined to collections. The cached profile
  * screens everyone else out without a call to KF Auth; a cached admin is confirmed fresh
- * (kf.role), so a revoked admin is refused at once. KF Auth down: refused.
+ * (kf.role), so a revoked admin is refused at once while KF Auth answers. When it can't
+ * (down, or the user's token refused), kf.role falls back to a role read in the last 30 s,
+ * so a revocation then takes up to 30 s; with none that recent, refused.
  */
 async function actsAsKfAdmin(c: Context<AppEnv>): Promise<boolean> {
   const p = c.var.principal

@@ -18,7 +18,7 @@
  * Deleting an org cascades to its collections in this schema, so an org that
  * still holds collections is refused: delete or transfer them first.
  */
-import { and, count, eq, inArray, isNull } from 'drizzle-orm'
+import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
 
 import type { AppEnv } from '../app.js'
@@ -136,6 +136,25 @@ export function accountRoutes() {
     if (body?.confirmEmail !== u.email) {
       return jsonError(c, 422, 'Email confirmation does not match')
     }
+    // An org always keeps an owner (org-members.ts): its memberships go with the account.
+    const sole = await db
+      .select({ slug: schema.organization.slug })
+      .from(schema.member)
+      .innerJoin(schema.organization, eq(schema.organization.id, schema.member.organizationId))
+      .where(
+        and(
+          eq(schema.member.userId, userId),
+          eq(schema.member.role, 'owner'),
+          sql`(SELECT count(*) FROM ${schema.member} AS others WHERE others.organization_id = ${schema.member.organizationId} AND others.role = 'owner') = 1`,
+        ),
+      )
+    if (sole.length)
+      return jsonError(
+        c,
+        409,
+        `You are the only owner of ${sole.map((o) => o.slug).join(', ')}. Make someone else an owner, or delete the organization, first.`,
+        { orgs: sole.map((o) => o.slug) },
+      )
     // Members, sessions, accounts and sent invitations cascade from the user row. Uses they
     // made for no org go with them; those for an org stay, for its admins to take over.
     const gone = await db

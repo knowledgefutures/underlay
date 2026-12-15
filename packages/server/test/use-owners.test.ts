@@ -125,6 +125,8 @@ describe('who owns a use', () => {
   it("keeps org uses, and deletes personal ones, when the maker's account goes", async () => {
     const { h, db, use, declare } = await world()
     const mine = await json(await declare('u3', { name: 'Mine', collections: ['org/pub'] }))
+    // u3 is org2's only owner: someone else takes it on first (accounts.ts).
+    await db.insert(schema.member).values({ organizationId: 'org2', userId: 'u1', role: 'owner' })
     const res = await h.request('/api/accounts/me', {
       method: 'DELETE',
       user: 'u3',

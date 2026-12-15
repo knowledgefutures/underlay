@@ -53,6 +53,9 @@ describe('account routes', () => {
         })
       ).status,
     ).toBe(403)
+    // Nell is org1's only owner: it would be left with none.
+    expect((await del({ confirmEmail: 'nell@example.org' })).status).toBe(409)
+    await h.member('u1')
     expect((await del({ confirmEmail: 'nell@example.org' })).status).toBe(200)
     expect(await db.select().from(schema.user).where(eq(schema.user.id, 'n1'))).toEqual([])
     expect(await db.select().from(schema.apikey).where(eq(schema.apikey.id, 'k-n1'))).toEqual([])

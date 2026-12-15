@@ -252,6 +252,23 @@ describe('removing and leaving', () => {
     expect(await roleOf('m1')).toBeNull()
   })
 
+  it("an owner's account can't be deleted while they are an org's only owner", async () => {
+    const { call, roleOf, setRole } = await org()
+    const del = () =>
+      call('/api/accounts/me', {
+        method: 'DELETE',
+        user: 'o1',
+        json: { confirmEmail: 'o1@example.org' },
+      })
+    const refused = await del()
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({ orgs: ['org'] })
+    expect(await roleOf('o1')).toBe('owner')
+    await setRole('o1', 'a1', 'owner')
+    expect((await del()).status).toBe(200)
+    expect(await roleOf('a1')).toBe('owner')
+  })
+
   it("an outsider can't tell whether a member id exists", async () => {
     const { call } = await org()
     const res = await call('/api/accounts/org/members/nope', { method: 'DELETE', user: 'x' })
