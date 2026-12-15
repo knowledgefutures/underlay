@@ -236,8 +236,8 @@ export default function DocsApiAccounts() {
       <div className="endpoint">
         <h2 id="post-api-accounts-slug-members">POST /api/accounts/:slug/members</h2>
         <p className="scope">
-          Auth: an owner or admin of the organization, by session or an unscoped personal{' '}
-          <code>admin</code> key
+          Auth: an owner or admin of the organization, or a KF admin, by session or an unscoped
+          personal <code>admin</code> key
         </p>
         <p>
           Add someone by email, with no invitation to accept. Someone with an Underlay account joins
@@ -261,6 +261,30 @@ export default function DocsApiAccounts() {
         <pre className="bg-ink text-parchment rounded-surface overflow-x-auto p-3 text-xs">
           <code>{addMemberReq}</code>
         </pre>
+      </div>
+
+      <hr className="border-rule my-6" />
+
+      <div className="endpoint">
+        <h2 id="get-api-accounts-slug-roster">GET /api/accounts/:slug/roster</h2>
+        <p className="scope">Auth: a member of the organization, or a KF admin</p>
+        <p>
+          The organization&rsquo;s members, with their names, email addresses, and roles; its
+          pending invitations; and <code>viewer</code>, your own role there. The roster is changed
+          with these routes, by an owner or admin, by session or an unscoped personal{' '}
+          <code>admin</code> key:
+        </p>
+        <p>
+          <code>PATCH /api/accounts/:slug/members/:memberId</code> sets a member&rsquo;s{' '}
+          <code>role</code> (<code>owner</code>, <code>admin</code>, or <code>member</code>).{' '}
+          <code>DELETE /api/accounts/:slug/members/:memberId</code> removes a member; any member may
+          remove themselves to leave. <code>POST /api/accounts/:slug/invitations</code> invites
+          someone by <code>email</code> with a <code>role</code>, and{' '}
+          <code>DELETE /api/accounts/:slug/invitations/:id</code> cancels a pending invitation. Only
+          an owner may change an owner&rsquo;s role, remove an owner, or make or invite one. An
+          organization always keeps an owner: the last one can&rsquo;t leave, be removed, or step
+          down (<code>422</code>).
+        </p>
       </div>
 
       <hr className="border-rule my-6" />
@@ -302,7 +326,8 @@ export default function DocsApiAccounts() {
       <div className="endpoint">
         <h2 id="patch-api-accounts-slug">PATCH /api/accounts/:slug</h2>
         <p className="scope">
-          Auth: an owner of the account, by session or an unscoped personal <code>admin</code> key
+          Auth: an owner or admin of the organization, or a KF admin, by session or an unscoped
+          personal <code>admin</code> key
         </p>
         <p>
           Update an organization&rsquo;s profile and page. Pass only the fields to change:{' '}
@@ -314,7 +339,8 @@ export default function DocsApiAccounts() {
           collections&rsquo; ids, in order), and <code>kfOrgId</code> (the KF account it belongs to,
           which must be one you belong to). <code>null</code> or an empty string clears a text field
           or the cover color; <code>kfOrgId</code> can move to another KF account but can&rsquo;t be
-          cleared (<code>422</code>).
+          cleared (<code>422</code>). Changing <code>slug</code> or <code>kfOrgId</code> takes an
+          owner, and <code>pinned</code> a member: a KF admin who isn&rsquo;t one manages the rest.
         </p>
         <h3>Request</h3>
         <pre className="bg-ink text-parchment rounded-surface overflow-x-auto p-3 text-xs">
@@ -368,8 +394,8 @@ export default function DocsApiAccounts() {
       <div className="endpoint">
         <h2 id="delete-api-accounts-slug">DELETE /api/accounts/:slug</h2>
         <p className="scope">
-          Auth: an owner of the organization, by session or an unscoped personal <code>admin</code>{' '}
-          key
+          Auth: an owner of the organization, or a KF admin, by session or an unscoped personal{' '}
+          <code>admin</code> key
         </p>
         <p>
           Delete an organization, with its memberships, invitations, and API keys. An organization
@@ -405,11 +431,11 @@ export default function DocsApiAccounts() {
           <code>{createOrgReq}</code>
         </pre>
         <p>
-          better-auth&rsquo;s <code>POST /api/auth/organization/update</code> and{' '}
-          <code>POST /api/auth/organization/delete</code> are not served: they return{' '}
-          <code>404</code> pointing at <code>PATCH</code> and{' '}
+          better-auth&rsquo;s other organization routes are not served. They return <code>404</code>
+          , and the ones Underlay replaces point at its own: <code>PATCH</code> and{' '}
           <code>DELETE /api/accounts/:slug</code>, which apply Underlay&rsquo;s rules for slugs and
-          for organizations that still hold collections.
+          for organizations that still hold collections, and the roster routes above for members and
+          invitations.
         </p>
       </div>
 

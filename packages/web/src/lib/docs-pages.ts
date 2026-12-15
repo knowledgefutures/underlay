@@ -166,6 +166,7 @@ export const docSections: { section: string; pages: DocPage[] }[] = [
           'GET /api/accounts/me',
           'GET /api/accounts/:slug',
           'GET /api/accounts/:slug/members',
+          'GET /api/accounts/:slug/roster',
           'PUT /api/accounts/:slug/members/me',
           'PATCH /api/accounts/:slug',
           'DELETE /api/accounts/:slug',

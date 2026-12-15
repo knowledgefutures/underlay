@@ -28,8 +28,15 @@ export default function OrgPageSettings({
   initial,
   collections,
   usedBy,
+  pins = true,
 }: {
   owner: string
+  /**
+   * Whether to offer pinned collections and uses. Pins are chosen among what the org's
+   * members see, private ones too: a KF admin who isn't a member sees only the public
+   * ones, so saving would drop the others (server api/accounts.ts refuses it).
+   */
+  pins?: boolean
   /** The org as its page shows it, for the preview. */
   org: { displayName: string; avatarUrl: string | null }
   initial: {
@@ -78,11 +85,16 @@ export default function OrgPageSettings({
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ coverColor, coverTint, pinned, provenanceNote: note }),
+        body: JSON.stringify({
+          coverColor,
+          coverTint,
+          provenanceNote: note,
+          ...(pins ? { pinned } : {}),
+        }),
       })
       let body = await res.json().catch(() => ({}))
       if (!res.ok) return setSaved({ ok: false, text: body.error ?? 'Save failed.' })
-      if (usePins.join() !== savedUsePins.join()) {
+      if (pins && usePins.join() !== savedUsePins.join()) {
         const pins = await fetch(`/api/accounts/${owner}/pinned-uses`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -263,80 +275,84 @@ export default function OrgPageSettings({
         </div>
       </fieldset>
 
-      <fieldset>
-        <legend className="mb-1 text-sm font-medium">Pinned collections</legend>
-        <p className="text-ink-muted mb-3 text-xs">
-          Up to {MAX_PINNED}, shown as small cards above the list of all collections. With none
-          pinned, the page shows just the list.
-        </p>
-        <PinList
-          id="pin-add"
-          pins={pinned}
-          onChange={setPinned}
-          max={MAX_PINNED}
-          nameOf={(id) => byId.get(id)?.name ?? id}
-          row={(id) => (
-            <span className="min-w-0 flex-1 truncate text-sm">
-              <span className="font-medium">{byId.get(id)?.name}</span>{' '}
-              <span className="text-ink-muted font-mono text-xs">{byId.get(id)?.slug}</span>
-            </span>
-          )}
-          choices={unpinned.map((c) => ({
-            id: c.id,
-            label: `${c.name}${c.public ? '' : ' (private)'}`,
-          }))}
-          choose="Choose a collection"
-        />
-        {collections.length === 0 && (
-          <p className="text-ink-muted text-sm">No collections to pin yet.</p>
-        )}
-      </fieldset>
+      {pins && (
+        <>
+          <fieldset>
+            <legend className="mb-1 text-sm font-medium">Pinned collections</legend>
+            <p className="text-ink-muted mb-3 text-xs">
+              Up to {MAX_PINNED}, shown as small cards above the list of all collections. With none
+              pinned, the page shows just the list.
+            </p>
+            <PinList
+              id="pin-add"
+              pins={pinned}
+              onChange={setPinned}
+              max={MAX_PINNED}
+              nameOf={(id) => byId.get(id)?.name ?? id}
+              row={(id) => (
+                <span className="min-w-0 flex-1 truncate text-sm">
+                  <span className="font-medium">{byId.get(id)?.name}</span>{' '}
+                  <span className="text-ink-muted font-mono text-xs">{byId.get(id)?.slug}</span>
+                </span>
+              )}
+              choices={unpinned.map((c) => ({
+                id: c.id,
+                label: `${c.name}${c.public ? '' : ' (private)'}`,
+              }))}
+              choose="Choose a collection"
+            />
+            {collections.length === 0 && (
+              <p className="text-ink-muted text-sm">No collections to pin yet.</p>
+            )}
+          </fieldset>
 
-      <fieldset id="pinned-uses">
-        <legend className="mb-1 text-sm font-medium">Pinned under Used by</legend>
-        <p className="text-ink-muted mb-3 text-xs">
-          Up to {MAX_PINNED_USES}, shown as rows in the page's sidebar: anything built using the
-          organization's collections, other people's too. Private ones show only to members.
-        </p>
-        <PinList
-          id="use-pin-add"
-          pins={usePins}
-          onChange={setUsePins}
-          max={MAX_PINNED_USES}
-          nameOf={(id) => usesById.get(id)?.name ?? id}
-          row={(id) => {
-            const u = usesById.get(id)!
-            return (
-              <>
-                <div className="border-rule rounded-surface relative h-9 w-9 shrink-0 overflow-hidden border">
-                  <UseImage use={u} sizes="36px" letter="text-sm" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-baseline gap-2">
-                    <span className="truncate text-sm font-medium">{u.name}</span>
-                    {!u.public && <PrivatePill />}
-                  </div>
-                  <p className="text-ink-muted truncate text-xs">
-                    {u.link ? <span className="font-mono">{linkLabel(u.link)}</span> : null}
-                    {u.org?.slug !== owner &&
-                      ` ${u.link ? '· ' : ''}${u.org?.name ?? u.madeBy.name}`}
-                  </p>
-                </div>
-              </>
-            )
-          }}
-          choices={unpinnedUses.map((u) => ({
-            id: u.id,
-            label: `${u.name}${u.org?.slug === owner ? '' : ` (${u.org?.name ?? u.madeBy.name})`}${u.public ? '' : ' (private)'}`,
-          }))}
-          choose="Choose a use"
-        />
-        {usedBy.uses.length === 0 && (
-          <p className="text-ink-muted text-sm">
-            Nothing is listed as built using these collections yet.
-          </p>
-        )}
-      </fieldset>
+          <fieldset id="pinned-uses">
+            <legend className="mb-1 text-sm font-medium">Pinned under Used by</legend>
+            <p className="text-ink-muted mb-3 text-xs">
+              Up to {MAX_PINNED_USES}, shown as rows in the page's sidebar: anything built using the
+              organization's collections, other people's too. Private ones show only to members.
+            </p>
+            <PinList
+              id="use-pin-add"
+              pins={usePins}
+              onChange={setUsePins}
+              max={MAX_PINNED_USES}
+              nameOf={(id) => usesById.get(id)?.name ?? id}
+              row={(id) => {
+                const u = usesById.get(id)!
+                return (
+                  <>
+                    <div className="border-rule rounded-surface relative h-9 w-9 shrink-0 overflow-hidden border">
+                      <UseImage use={u} sizes="36px" letter="text-sm" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-baseline gap-2">
+                        <span className="truncate text-sm font-medium">{u.name}</span>
+                        {!u.public && <PrivatePill />}
+                      </div>
+                      <p className="text-ink-muted truncate text-xs">
+                        {u.link ? <span className="font-mono">{linkLabel(u.link)}</span> : null}
+                        {u.org?.slug !== owner &&
+                          ` ${u.link ? '· ' : ''}${u.org?.name ?? u.madeBy.name}`}
+                      </p>
+                    </div>
+                  </>
+                )
+              }}
+              choices={unpinnedUses.map((u) => ({
+                id: u.id,
+                label: `${u.name}${u.org?.slug === owner ? '' : ` (${u.org?.name ?? u.madeBy.name})`}${u.public ? '' : ' (private)'}`,
+              }))}
+              choose="Choose a use"
+            />
+            {usedBy.uses.length === 0 && (
+              <p className="text-ink-muted text-sm">
+                Nothing is listed as built using these collections yet.
+              </p>
+            )}
+          </fieldset>
+        </>
+      )}
 
       <div>
         <label htmlFor="provenanceNote" className="mb-1 block text-sm font-medium">

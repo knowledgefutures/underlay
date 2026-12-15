@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router'
 
 import BaseLayout from '~/components/BaseLayout'
 import { useAppContext } from '~/lib/app-context'
+import { canManage, orgRoleOf } from '~/lib/org-role'
 
 /**
  * Shared shell for every settings surface (user, org, collection): a sticky
@@ -19,8 +20,13 @@ export interface SettingsRailItem {
   danger?: boolean
   /** Also active on paths below `to`. */
   prefix?: boolean
-  /** Shown only to this org's owners and admins (and KF stewards). */
+  /** Shown only to this org's owners and admins, as members (lib/org-role.ts). */
   adminOf?: string
+  /**
+   * Shown only to this org's members: the page reaches its data, which a KF admin who
+   * isn't a member doesn't (lib/org-role.ts).
+   */
+  memberOf?: string
 }
 
 export interface SettingsRailGroup {
@@ -48,6 +54,23 @@ export const userSettingsRail: SettingsRailGroup[] = [
   },
 ]
 
+/**
+ * For a KF admin who isn't a member, on a settings page that reaches the org's data (keys,
+ * storage, uses): they manage its settings, not its data (lib/org-role.ts).
+ */
+export function MembersOnly({ owner, what }: { owner: string; what: string }) {
+  return (
+    <p className="text-ink-muted text-sm">
+      Only members can {what}. As a KF admin you manage this organization&rsquo;s profile, page, and
+      members; to {what}, add yourself on the{' '}
+      <Link to={`/${owner}/settings/members`} className="text-link hover:underline">
+        Members
+      </Link>{' '}
+      page.
+    </p>
+  )
+}
+
 export function orgSettingsRail(owner: string): SettingsRailGroup[] {
   return [
     {
@@ -56,13 +79,13 @@ export function orgSettingsRail(owner: string): SettingsRailGroup[] {
         { label: 'Profile', to: `/${owner}/settings` },
         { label: 'Page', to: `/${owner}/settings/page` },
         { label: 'Members', to: `/${owner}/settings/members` },
-        { label: 'Storage', to: `/${owner}/settings/storage` },
+        { label: 'Storage', to: `/${owner}/settings/storage`, memberOf: owner },
         { label: 'Our uses', to: `/${owner}/settings/uses`, adminOf: owner },
       ],
     },
     {
       heading: 'Access',
-      items: [{ label: 'API keys', to: `/${owner}/settings/keys` }],
+      items: [{ label: 'API keys', to: `/${owner}/settings/keys`, memberOf: owner }],
     },
   ]
 }
@@ -136,15 +159,13 @@ export default function SettingsLayout({
 }) {
   const location = useLocation()
   const { currentUser } = useAppContext()
-  const adminOf = (slug: string) =>
-    currentUser?.kfRole === 'admin' ||
-    !!currentUser?.orgs?.some(
-      (o: { slug: string; role: string }) =>
-        o.slug === slug && (o.role === 'owner' || o.role === 'admin'),
-    )
   groups = groups.map((g) => ({
     ...g,
-    items: g.items.filter((i) => !i.adminOf || adminOf(i.adminOf)),
+    items: g.items.filter(
+      (i) =>
+        (!i.adminOf || canManage(orgRoleOf(currentUser, i.adminOf).member)) &&
+        (!i.memberOf || orgRoleOf(currentUser, i.memberOf).member !== null),
+    ),
   }))
   const anchorIds = groups.flatMap((g) =>
     g.items.filter((i) => i.to.startsWith('#')).map((i) => i.to.slice(1)),

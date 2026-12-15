@@ -2,9 +2,10 @@ import { type FormEvent, useState } from 'react'
 import { Link, useLoaderData, useParams } from 'react-router'
 
 import { SETS_LABELS } from '~/components/MirrorsSettings'
-import SettingsLayout, { orgSettingsRail } from '~/components/SettingsLayout'
+import SettingsLayout, { MembersOnly, orgSettingsRail } from '~/components/SettingsLayout'
 import { Alert, Badge, Button, Field, Input, SectionHeading, Select } from '~/components/ui'
 import { formatDateTime } from '~/lib/format'
+import { useOrgRole } from '~/lib/org-role'
 
 /**
  * An org's storage locations (S3-compatible buckets it controls) and its
@@ -81,6 +82,7 @@ export default function OwnerSettingsStorage() {
     placements: DefaultPlacement[]
   }
   const api = `/api/orgs/${owner}`
+  const { member, kfAdmin } = useOrgRole(owner)
 
   const [locations, setLocations] = useState<Location[]>(loaderData.locations)
   const [defaults, setDefaults] = useState<DefaultPlacement[]>(loaderData.placements)
@@ -255,7 +257,9 @@ export default function OwnerSettingsStorage() {
       description="Buckets your organization controls, and the mirrors that copy collections into them."
       groups={orgSettingsRail(owner!)}
     >
-      {!loaderData.allowed ? (
+      {!loaderData.allowed && kfAdmin && !member ? (
+        <MembersOnly owner={owner!} what="manage its storage" />
+      ) : !loaderData.allowed ? (
         <p className="text-ink-muted text-sm">
           Only organization owners and admins manage storage.
         </p>

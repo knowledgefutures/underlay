@@ -18,6 +18,7 @@ import {
 } from '~/components/ui'
 import WebhooksSettings from '~/components/WebhooksSettings'
 import { useAppContext } from '~/lib/app-context'
+import { canManage, useOrgRole } from '~/lib/org-role'
 
 export default function CollectionSettingsPage() {
   const { owner, collection } = useParams()
@@ -29,8 +30,8 @@ export default function CollectionSettingsPage() {
     placements: PlacementStatus
     locations: LocationOption[]
   }
-  const org = currentUser?.orgs?.find((o: any) => o.slug === owner)
-  const isOrgAdmin = org?.role === 'owner' || org?.role === 'admin'
+  // A collection's settings are its org members' (server access.ts collectionAccess).
+  const isOrgAdmin = canManage(useOrgRole(owner).member)
 
   const [data, setData] = useState<any>(loaderData.data)
   const [arkSettings, setArkSettings] = useState<any>(loaderData.arkSettings)

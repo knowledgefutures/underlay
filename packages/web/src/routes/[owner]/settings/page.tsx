@@ -6,6 +6,7 @@ import OrgPageSettings from '~/components/org-page-settings'
 import SettingsLayout, { orgSettingsRail } from '~/components/SettingsLayout'
 import type { UseView } from '~/components/uses'
 import { useAppContext } from '~/lib/app-context'
+import { canManage, useOrgRole } from '~/lib/org-role'
 
 /** How the organization's public page looks: cover, pinned collections, provenance note. */
 export default function OwnerPageSettings() {
@@ -17,11 +18,13 @@ export default function OwnerPageSettings() {
     usedBy: { uses: UseView[]; pinned: string[] }
   }
 
-  const org = currentUser?.orgs?.find((o: any) => o.slug === owner)
-  const isAdmin = org?.role === 'owner' || org?.role === 'admin'
+  // A KF admin manages it as an owner, all but the pins (lib/org-role.ts).
+  const { member, manage } = useOrgRole(owner)
+  const isAdmin = canManage(manage)
 
-  // Not a member: send them to the public page. In an effect, not during render.
-  const notMember = !!currentUser && !org
+  // Neither a member nor a KF admin: send them to the public page. In an effect, not
+  // during render.
+  const notMember = !!currentUser && !member && !manage
   useEffect(() => {
     if (notMember) window.location.href = `/${owner}`
   }, [notMember, owner])
@@ -54,6 +57,7 @@ export default function OwnerPageSettings() {
           }}
           collections={collections}
           usedBy={usedBy}
+          pins={member !== null}
         />
       ) : (
         <p className="text-ink-muted text-sm">

@@ -6,6 +6,7 @@ import SettingsLayout, { orgSettingsRail } from '~/components/SettingsLayout'
 import { Alert, Button, Input, SectionHeading, Select, Textarea } from '~/components/ui'
 import { useAppContext } from '~/lib/app-context'
 import { shrinkImage } from '~/lib/images'
+import { canManage, useOrgRole } from '~/lib/org-role'
 
 export default function OwnerSettings() {
   const { owner } = useParams()
@@ -15,9 +16,10 @@ export default function OwnerSettings() {
     kfOrgs: { id: string; name: string }[]
   }
 
-  const org = currentUser?.orgs?.find((o: any) => o.slug === owner)
-  const isOwner = org?.role === 'owner'
-  const isAdmin = org?.role === 'admin' || isOwner
+  // A KF admin manages it as an owner (lib/org-role.ts).
+  const { member, manage } = useOrgRole(owner)
+  const isOwner = manage === 'owner'
+  const isAdmin = canManage(manage)
 
   const [success, setSuccess] = useState('')
   const [error, setError] = useState('')
@@ -43,9 +45,9 @@ export default function OwnerSettings() {
   // Delete form
   const [confirmSlug, setConfirmSlug] = useState('')
 
-  // Not a member: send them to the public profile. In an effect, not during
-  // render — `window` does not exist when this renders on the server.
-  const notMember = !!currentUser && !org
+  // Neither a member nor a KF admin: send them to the public profile. In an effect, not
+  // during render — `window` does not exist when this renders on the server.
+  const notMember = !!currentUser && !member && !manage
   useEffect(() => {
     if (notMember) window.location.href = `/${owner}`
   }, [notMember, owner])

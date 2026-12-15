@@ -21,8 +21,7 @@ import {
 } from '~/components/org-page'
 import { EmptyState } from '~/components/ui'
 import { UsedByList, type UseView } from '~/components/uses'
-import { useAppContext } from '~/lib/app-context'
-import { useIsOwner } from '~/lib/use-is-owner'
+import { useOrgRole } from '~/lib/org-role'
 
 /** Search, sort and tags show from this many collections; fewer read at a glance. */
 const CONTROLS_FROM = 5
@@ -30,7 +29,6 @@ const CONTROLS_FROM = 5
 export default function OwnerPage() {
   const { owner } = useParams()
   const [params] = useSearchParams()
-  const { currentUser } = useAppContext()
   const { account, collections, members, activity, usedBy, origin } = useLoaderData() as {
     account: OrgAccount
     collections: OrgCollection[]
@@ -40,12 +38,12 @@ export default function OwnerPage() {
     origin: string
   }
 
-  const role: string | undefined = currentUser?.orgs?.find((o: any) => o.slug === owner)?.role
-  const isMember = role !== undefined
+  const { member, manage } = useOrgRole(owner)
+  const isMember = member !== null
   // Owners and admins: they change the page's pins and declare uses for the org.
-  const isOrgAdmin = role === 'owner' || role === 'admin'
+  const isOrgAdmin = member === 'owner' || member === 'admin'
   // Members and KF admins see the settings link.
-  const canManage = useIsOwner(owner)
+  const canManage = manage !== null
   const slug = account.slug
 
   const pinned = useMemo(

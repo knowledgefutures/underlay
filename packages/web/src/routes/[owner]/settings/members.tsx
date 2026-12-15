@@ -4,21 +4,46 @@ import { Link, useParams } from 'react-router'
 import SettingsLayout, { orgSettingsRail } from '~/components/SettingsLayout'
 import { Alert, Badge, Button, Input } from '~/components/ui'
 import { useAppContext } from '~/lib/app-context'
-import { authClient } from '~/lib/auth-client'
 import { formatDate } from '~/lib/format'
+import { canManage, useOrgRole } from '~/lib/org-role'
+
+/** A member as the roster lists them (server api/org-members.ts). */
+interface RosterMember {
+  id: string
+  userId: string
+  role: string
+  name: string | null
+  email: string
+  public: boolean
+}
+
+interface Invitation {
+  id: string
+  email: string
+  role: string | null
+  expiresAt: string
+}
+
+/** The response's error, or `fallback`. */
+async function errorOf(res: Response, fallback: string): Promise<string> {
+  const body = await res.json().catch(() => ({}))
+  return body.error ?? fallback
+}
 
 export default function OwnerSettingsMembers() {
   const { owner } = useParams()
   const { currentUser } = useAppContext()
 
-  const org = currentUser?.orgs?.find((o: any) => o.slug === owner)
-  const orgId = org?.organizationId ?? null
-  const isOwner = org?.role === 'owner'
-  const isAdmin = org?.role === 'admin' || isOwner
+  // What to show; the roster says what the server decided (`viewer`), and the server
+  // checks every change. A KF admin manages it as an owner without being a member.
+  const { member, manage } = useOrgRole(owner)
+  const [viewerRole, setViewerRole] = useState<string | null>(manage)
+  const isOwner = viewerRole === 'owner'
+  const isAdmin = canManage(viewerRole)
 
   /** Null until the first load answers. */
-  const [members, setMembers] = useState<any[] | null>(null)
-  const [invitations, setInvitations] = useState<any[]>([])
+  const [members, setMembers] = useState<RosterMember[] | null>(null)
+  const [invitations, setInvitations] = useState<Invitation[]>([])
   const [success, setSuccess] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -34,18 +59,21 @@ export default function OwnerSettingsMembers() {
   const [inviteRole, setInviteRole] = useState('member')
   const [copied, setCopied] = useState('')
 
-  async function loadMembers(organizationId: string) {
-    const { data } = await authClient.organization.listMembers({
-      query: { organizationId },
-    } as any)
-    setMembers((data as any)?.members ?? [])
-  }
-
-  async function loadInvitations(organizationId: string) {
-    const { data } = await authClient.organization.listInvitations({
-      query: { organizationId },
-    } as any)
-    if (data) setInvitations(Array.isArray(data) ? data : [])
+  /** The members, pending invitations, and the viewer's role, in one request. */
+  async function loadRoster(slug: string) {
+    const res = await fetch(`/api/accounts/${slug}/roster`, { credentials: 'include' })
+    if (!res.ok) {
+      setMembers([])
+      return
+    }
+    const body = (await res.json()) as {
+      viewer: { role: string | null }
+      members: RosterMember[]
+      invitations: Invitation[]
+    }
+    setViewerRole(body.viewer.role)
+    setMembers(body.members)
+    setInvitations(body.invitations)
   }
 
   async function loadPendingAdds(slug: string) {
@@ -56,7 +84,7 @@ export default function OwnerSettingsMembers() {
   /** Adds each address: members at once if they have an account here, else on first sign-in. */
   async function handleAddMembers(e: FormEvent) {
     e.preventDefault()
-    if (!orgId || !owner) return
+    if (!owner) return
     clearMessages()
     const emails = addEmails
       .split(/[\s,;]+/)
@@ -96,7 +124,7 @@ export default function OwnerSettingsMembers() {
       problems.push(`Added, but the sign-in email didn't go out to ${unsent.join(', ')}`)
     if (parts.length) setSuccess(parts.join(' '))
     if (problems.length) setError(problems.join('; '))
-    await Promise.all([loadMembers(orgId), loadPendingAdds(owner)])
+    await Promise.all([loadRoster(owner), loadPendingAdds(owner)])
   }
 
   async function handleRemovePendingAdd(id: string) {
@@ -116,18 +144,21 @@ export default function OwnerSettingsMembers() {
     setListed(rows.find((r) => r.you)?.public ?? false)
   }
 
+  const allowed = member !== null || manage !== null
   useEffect(() => {
-    if (!orgId) return
-    loadMembers(orgId)
-    loadInvitations(orgId)
-    if (owner) loadListed(owner)
-    if (owner && isAdmin) loadPendingAdds(owner)
-  }, [orgId, owner, isAdmin])
+    if (!owner || !allowed) return
+    loadRoster(owner)
+    if (member) loadListed(owner)
+    if (isAdmin) loadPendingAdds(owner)
+  }, [owner, allowed, member, isAdmin])
 
-  if (currentUser && !org) {
-    window.location.href = `/${owner}`
-    return null
-  }
+  // Neither a member nor a KF admin: send them to the public page. In an effect, not
+  // during render.
+  const notMember = !!currentUser && !allowed
+  useEffect(() => {
+    if (notMember) window.location.href = `/${owner}`
+  }, [notMember, owner])
+  if (notMember) return null
 
   function clearMessages() {
     setSuccess('')
@@ -135,34 +166,29 @@ export default function OwnerSettingsMembers() {
   }
 
   async function handleChangeRole(memberId: string, role: string) {
-    if (!orgId) return
+    if (!owner) return
     clearMessages()
-    const { error: err } = await authClient.organization.updateMemberRole({
-      memberId,
-      role,
-      organizationId: orgId,
-    } as any)
-    if (err) {
-      setError(err.message ?? 'Failed to update role.')
-    } else {
-      setSuccess('Role updated.')
-      await loadMembers(orgId)
-    }
+    const res = await fetch(`/api/accounts/${owner}/members/${memberId}`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ role }),
+    })
+    if (!res.ok) setError(await errorOf(res, 'Failed to update role.'))
+    else setSuccess('Role updated.')
+    await loadRoster(owner)
   }
 
-  async function handleRemoveMember(memberIdOrEmail: string) {
-    if (!orgId) return
+  async function handleRemoveMember(memberId: string) {
+    if (!owner) return
     clearMessages()
-    const { error: err } = await authClient.organization.removeMember({
-      memberIdOrEmail,
-      organizationId: orgId,
-    } as any)
-    if (err) {
-      setError(err.message ?? 'Failed to remove member.')
-    } else {
-      setSuccess('Member removed.')
-      await loadMembers(orgId)
-    }
+    const res = await fetch(`/api/accounts/${owner}/members/${memberId}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    })
+    if (!res.ok) setError(await errorOf(res, 'Failed to remove member.'))
+    else setSuccess('Member removed.')
+    await loadRoster(owner)
   }
 
   async function handleSetListed(value: boolean) {
@@ -186,34 +212,34 @@ export default function OwnerSettingsMembers() {
   }
 
   async function handleLeaveOrg() {
-    if (!orgId) return
+    const mine = members?.find((m) => m.userId === currentUser?.id)
+    if (!owner || !mine) return
     clearMessages()
-    const { error: err } = await authClient.organization.leave({
-      organizationId: orgId,
-    } as any)
-    if (err) {
-      setError(err.message ?? 'Failed to leave organization.')
-    } else {
-      window.location.href = '/dashboard'
-    }
+    const res = await fetch(`/api/accounts/${owner}/members/${mine.id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    })
+    if (!res.ok) setError(await errorOf(res, 'Failed to leave organization.'))
+    else window.location.href = '/dashboard'
   }
 
   async function handleInviteMember(e: FormEvent) {
     e.preventDefault()
-    if (!orgId) return
+    if (!owner) return
     clearMessages()
     setSubmitting(true)
     try {
-      const { data, error: err } = await authClient.organization.inviteMember({
-        email: inviteEmail,
-        role: inviteRole,
-        organizationId: orgId,
-      } as any)
-      if (err) {
-        setError(err.message ?? 'Failed to create the invitation.')
+      const res = await fetch(`/api/accounts/${owner}/invitations`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: inviteEmail, role: inviteRole }),
+      })
+      if (!res.ok) {
+        setError(await errorOf(res, 'Failed to create the invitation.'))
       } else {
         // KF Auth emails it; if that fails, the link below still works.
-        const id = (data as { id?: string } | null)?.id
+        const id = ((await res.json().catch(() => ({}))) as { id?: string }).id
         const emailed = id ? await emailInvitation(id) : 'no invitation id came back'
         if (emailed === true) setSuccess(`Emailed an invitation to ${inviteEmail}.`)
         else
@@ -221,7 +247,7 @@ export default function OwnerSettingsMembers() {
             `Invitation created for ${inviteEmail}, but the email didn't go out (${emailed}). Copy its link below and send it yourself.`,
           )
         setInviteEmail('')
-        await loadInvitations(orgId)
+        await loadRoster(owner)
       }
     } finally {
       setSubmitting(false)
@@ -253,19 +279,18 @@ export default function OwnerSettingsMembers() {
   }
 
   async function handleCancelInvitation(invitationId: string) {
+    if (!owner) return
     clearMessages()
-    const { error: err } = await authClient.organization.cancelInvitation({
-      invitationId,
-    } as any)
-    if (err) {
-      setError(err.message ?? 'Failed to cancel invitation.')
-    } else {
-      setSuccess('Invitation cancelled.')
-      if (orgId) await loadInvitations(orgId)
-    }
+    const res = await fetch(`/api/accounts/${owner}/invitations/${invitationId}`, {
+      method: 'DELETE',
+      credentials: 'include',
+    })
+    if (!res.ok) setError(await errorOf(res, 'Failed to cancel invitation.'))
+    else setSuccess('Invitation canceled.')
+    await loadRoster(owner)
   }
 
-  const pendingInvitations = invitations.filter((i: any) => i.status === 'pending')
+  const pendingInvitations = invitations
 
   return (
     <SettingsLayout
@@ -300,14 +325,14 @@ export default function OwnerSettingsMembers() {
               className="border-rule rounded-surface bg-parchment-dark/40 h-[58px] animate-pulse border"
             />
           ))}
-        {members?.map((m: any) => (
+        {members?.map((m) => (
           <div
             key={m.id}
             className="border-rule rounded-surface flex items-center justify-between border p-3"
           >
             <div className="flex items-center gap-3">
-              <span className="text-sm font-medium">{m.user?.name ?? m.userId}</span>
-              <span className="text-ink-muted text-xs">{m.user?.email}</span>
+              <span className="text-sm font-medium">{m.name ?? m.userId}</span>
+              <span className="text-ink-muted text-xs">{m.email}</span>
               {isOwner && m.userId !== currentUser.id ? (
                 <select
                   value={m.role}
@@ -323,7 +348,7 @@ export default function OwnerSettingsMembers() {
               )}
             </div>
             <div className="flex items-center gap-2">
-              {isAdmin && m.userId !== currentUser.id && (
+              {isAdmin && m.userId !== currentUser.id && (isOwner || m.role !== 'owner') && (
                 <Button variant="dangerLink" size="sm" onClick={() => handleRemoveMember(m.id)}>
                   Remove
                 </Button>
@@ -333,21 +358,23 @@ export default function OwnerSettingsMembers() {
         ))}
       </div>
 
-      <div className="border-rule mb-6 border-t pt-6">
-        <h3 className="text-ink-muted mb-2 text-xs font-semibold">Your membership</h3>
-        <p className="text-ink-muted mb-3 text-sm">
-          Members are hidden from people outside the organization unless they choose to be listed. A
-          listed member's name appears on the organization page; roles are never shown there.
-        </p>
-        {listed !== null && (
-          <div className="flex items-center gap-3">
-            <span className="text-sm">{listed ? 'Listed publicly' : 'Hidden'}</span>
-            <Button variant="link" size="sm" onClick={() => handleSetListed(!listed)}>
-              {listed ? 'Hide my membership' : 'List my name publicly'}
-            </Button>
-          </div>
-        )}
-      </div>
+      {member && (
+        <div className="border-rule mb-6 border-t pt-6">
+          <h3 className="text-ink-muted mb-2 text-xs font-semibold">Your membership</h3>
+          <p className="text-ink-muted mb-3 text-sm">
+            Members are hidden from people outside the organization unless they choose to be listed.
+            A listed member's name appears on the organization page; roles are never shown there.
+          </p>
+          {listed !== null && (
+            <div className="flex items-center gap-3">
+              <span className="text-sm">{listed ? 'Listed publicly' : 'Hidden'}</span>
+              <Button variant="link" size="sm" onClick={() => handleSetListed(!listed)}>
+                {listed ? 'Hide my membership' : 'List my name publicly'}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {isAdmin && (
         <div className="border-rule mb-6 space-y-3 border-t pt-6">
@@ -460,7 +487,7 @@ export default function OwnerSettingsMembers() {
         <div className="border-rule mt-6 border-t pt-6">
           <h3 className="text-ink-muted mb-2 text-xs font-semibold">Pending Invitations</h3>
           <div className="space-y-2">
-            {pendingInvitations.map((inv: any) => (
+            {pendingInvitations.map((inv) => (
               <div
                 key={inv.id}
                 className="border-rule rounded-surface flex items-center justify-between border border-dashed p-3"
@@ -501,7 +528,7 @@ export default function OwnerSettingsMembers() {
         </div>
       )}
 
-      {!isOwner && (
+      {member && member !== 'owner' && (
         <div className="border-rule mt-6 border-t pt-4">
           <details className="group">
             <summary className="cursor-pointer text-sm text-red-700 hover:underline">
