@@ -215,7 +215,7 @@ export default function CollectionOverviewBody({
               <ButtonLink
                 to={declare.to}
                 reloadDocument={declare.reload}
-                variant="secondary"
+                variant="soft"
                 size="sm"
                 className="w-full"
               >

@@ -15,6 +15,7 @@ import { TokenLink } from '~/lib/share-token'
 
 export type ButtonVariant =
   | 'primary'
+  | 'soft'
   | 'secondary'
   | 'danger'
   | 'success'
@@ -31,6 +32,8 @@ const textButtonBase =
 
 const buttonVariants: Record<ButtonVariant, string> = {
   primary: `${solidButtonBase} bg-ink text-parchment font-medium hover:bg-ink-light`,
+  // Dark, a step quieter than primary: a sidebar's main action beside the page's own.
+  soft: `${solidButtonBase} bg-ink-light text-parchment font-medium hover:bg-ink`,
   secondary: `${solidButtonBase} border border-rule bg-parchment text-ink hover:bg-parchment-dark`,
   danger: `${solidButtonBase} bg-red-700 font-medium text-white hover:bg-red-800`,
   // For affirmative actions that must read as distinct from the neutral primary
@@ -96,7 +99,7 @@ export function ButtonLink({
   const Component = token ? TokenLink : Link
   // Solid variants need the visited color pinned: global CSS sets a:visited to inherit.
   const visited =
-    variant === 'primary'
+    variant === 'primary' || variant === 'soft'
       ? 'visited:text-parchment'
       : variant === 'danger'
         ? 'visited:text-white'
