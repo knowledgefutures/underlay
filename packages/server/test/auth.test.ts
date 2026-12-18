@@ -321,6 +321,86 @@ describe('better-auth on SQLite', () => {
     expect((await stateOf('/\\evil.example')).callbackURL).toBe('http://test/dashboard')
     expect((await stateOf('https://evil.example/')).callbackURL).toBe('http://test/dashboard')
   })
+
+  it('takes the name and email KF Auth has now at every sign-in', async () => {
+    const h = await harness()
+    const auth = createAuth(
+      h.ports.db,
+      {
+        appUrl: 'http://test',
+        secret: 'test-secret-test-secret-test-secret',
+        oidc: {
+          issuerUrl: 'http://kf',
+          internalUrl: 'http://kf',
+          clientId: 'x',
+          clientSecret: 'y',
+        },
+      },
+      () => {},
+    )
+    const app = createApp(() => ({
+      ports: h.ports,
+      config: { appUrl: 'http://test', deployment: 'test' },
+      authenticate: authenticator(() => auth),
+      authHandler: (req) => auth.handler(req),
+      renderPage: async () => new Response('page'),
+    }))
+
+    // KF Auth: one person, whose email changes between sign-ins.
+    let profile = { sub: 'kf-1', name: 'Gabe', email: 'gabe@old.example', email_verified: true }
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input)
+      if (url.startsWith('http://kf/api/auth/oauth2/token'))
+        return Response.json({ access_token: 'at', token_type: 'Bearer', expires_in: 3600 })
+      if (url.startsWith('http://kf/api/auth/oauth2/userinfo')) return Response.json(profile)
+      return realFetch(input, init)
+    }) as typeof fetch
+
+    const signIn = async () => {
+      const login = await app.fetch(new Request('http://test/login'))
+      const state = new URL(login.headers.get('location')!).searchParams.get('state')!
+      const cookie = login.headers
+        .getSetCookie()
+        .map((c) => c.split(';')[0])
+        .join('; ')
+      const res = await app.fetch(
+        new Request(`http://test/api/auth/oauth2/callback/kf-auth?code=c&state=${state}`, {
+          headers: { cookie },
+        }),
+      )
+      expect(res.status).toBe(302)
+      expect(res.headers.get('location')).not.toContain('error')
+    }
+    const users = () =>
+      h.ports.db
+        .select({ id: schema.user.id, email: schema.user.email, name: schema.user.name })
+        .from(schema.user)
+
+    try {
+      await signIn()
+      const [first] = await users()
+      expect(first).toMatchObject({ email: 'gabe@old.example', name: 'Gabe' })
+
+      profile = { ...profile, name: 'Gabriel', email: 'gabe@new.example' }
+      await signIn()
+      expect(await users()).toEqual([{ id: first!.id, email: 'gabe@new.example', name: 'Gabriel' }])
+
+      // An address another account here holds stays where it is; the sign-in still works.
+      const ctx = await auth.$context
+      await ctx.internalAdapter.createUser({
+        name: 'Other',
+        email: 'taken@example.org',
+        emailVerified: true,
+      })
+      profile = { ...profile, email: 'taken@example.org' }
+      await signIn()
+      const [me] = await h.ports.db.select().from(schema.user).where(eq(schema.user.id, first!.id))
+      expect(me!.email).toBe('gabe@new.example')
+    } finally {
+      globalThis.fetch = realFetch
+    }
+  })
 })
 
 describe('sessions', () => {

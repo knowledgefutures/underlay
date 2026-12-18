@@ -88,6 +88,9 @@ export function createAuth(
             clientSecret: oidc.clientSecret,
             scopes: ['openid', 'profile', 'email', 'offline_access'],
             pkce: true,
+            // KF Auth is where name, email and picture change: take them at every
+            // sign-in, or an invitation to someone's new address never matches.
+            overrideUserInfo: true,
             mapProfileToUser: (profile) => ({
               name: profile.name ?? profile.email?.split('@')[0] ?? 'User',
               email: profile.email,
@@ -160,6 +163,22 @@ export function createAuth(
       }),
     ],
     databaseHooks: {
+      user: {
+        update: {
+          // An email another account here holds (a stale address KF Auth has since
+          // given someone else) would break the unique index and the sign-in with it:
+          // keep the old one instead. When the holder is this user, nothing changes.
+          before: async (data) => {
+            if (typeof data.email !== 'string') return
+            const [holder] = await db
+              .select({ id: schema.user.id })
+              .from(schema.user)
+              .where(eq(schema.user.email, data.email.toLowerCase()))
+              .limit(1)
+            if (holder) return { data: { ...data, email: undefined } }
+          },
+        },
+      },
       account: {
         create: {
           after: async (account) => {
