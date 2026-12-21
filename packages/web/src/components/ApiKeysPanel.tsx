@@ -14,8 +14,9 @@ interface Key {
   start?: string
   permissions?: Record<string, string[]>
   metadata?: { collectionIds?: string[]; organizationId?: string }
-  createdAt: string
-  expiresAt?: string
+  // The auth client turns ISO date strings in responses into Dates.
+  createdAt: string | Date
+  expiresAt?: string | Date | null
 }
 
 interface Collection {
@@ -69,7 +70,8 @@ export default function ApiKeysPanel({
     const { data } = await authClient.apiKey.list()
     if (!data) return
     const list: Key[] = (data as any).apiKeys ?? (Array.isArray(data) ? data : [])
-    setKeys([...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+    const time = (k: Key) => new Date(k.createdAt).getTime()
+    setKeys([...list].sort((a, b) => time(b) - time(a)))
   }
 
   useEffect(() => {
