@@ -226,6 +226,15 @@ export function RecordsView({
             </TokenLink>
           ))}
         </div>
+        {currentType && (
+          <TokenLink
+            to={`${basePath}.txt?type=${encodeURIComponent(currentType)}`}
+            className="text-link mt-2 inline-block text-xs hover:underline md:mt-3 md:px-3"
+            reloadDocument
+          >
+            Plain text, full values
+          </TokenLink>
+        )}
       </nav>
 
       {/* Table area */}

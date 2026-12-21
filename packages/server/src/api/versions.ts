@@ -64,7 +64,8 @@ import { type CollectionAccess, jsonError, requireCollection } from './access.js
 import { collectionArk } from './ark.js'
 import { versionSummary, withPusherNames } from './collections.js'
 
-const encodeCursor = (t: string, k: string) =>
+/** The records cursor after (type, id). */
+export const encodeCursor = (t: string, k: string) =>
   Buffer.from(JSON.stringify({ t, k })).toString('base64url')
 function decodeCursor(
   s: string | undefined,

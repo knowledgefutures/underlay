@@ -10,6 +10,7 @@ import {
   prefixedHash,
   shortHash,
   tagLabel,
+  textHref,
 } from '~/lib/format'
 import { renderMarkdown } from '~/lib/markdown'
 import { TokenLink } from '~/lib/share-token'
@@ -240,6 +241,18 @@ export default function CollectionOverviewBody({
                 <Breakable text={`GET /api/collections/${owner}/${collection}/versions`} />
               </code>
             </div>
+            {version && (
+              <div>
+                <p className="mb-0.5 font-medium">For AI agents</p>
+                <TokenLink
+                  to={textHref(owner, collection, isLatest ? undefined : version.semver)}
+                  className="text-link hover:underline"
+                  reloadDocument
+                >
+                  This collection as plain text
+                </TokenLink>
+              </div>
+            )}
             {version && (
               <TokenLink
                 to={`/api/collections/${owner}/${collection}/export`}

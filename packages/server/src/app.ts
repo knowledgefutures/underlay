@@ -28,6 +28,7 @@ import { schemaRoutes } from './api/schemas.js'
 import { starRoutes } from './api/stars.js'
 import { statsRoutes } from './api/stats.js'
 import { syncRoutes } from './api/sync.js'
+import { textRoutes } from './api/text.js'
 import { uploadRoutes } from './api/uploads.js'
 import { useRoutes } from './api/uses.js'
 import { versionRoutes } from './api/versions.js'
@@ -142,6 +143,9 @@ export function closedOrgRoute(path: string): string | null {
   if (OPEN_ORG_ROUTES.has(route)) return null
   return MOVED_ORG_ROUTES[route] ?? 'Not found'
 }
+
+/** Robots that open a page when a person asks an assistant about it, not to crawl or train. */
+const USER_FETCHERS = ['Claude-User', 'ChatGPT-User', 'Perplexity-User', 'MistralAI-User']
 
 export function createApp(setup: Setup) {
   const app = new Hono<AppEnv>()
@@ -354,19 +358,32 @@ export function createApp(setup: Setup) {
 
   // Crawlers. Staging is kept out of search entirely: every path disallowed, and every
   // response says noindex, so a link to it found elsewhere is not listed either.
-  // Elsewhere, pages are open and the API, accounts, and admin are not.
+  // Elsewhere, pages are open and the API, accounts, and admin are not. The API is closed to
+  // crawlers because its calls and bytes are metered to the collection's owner; a fetcher
+  // that opens a URL because a person asked it to may read collections there. A robot follows
+  // only the group that names it, so that group repeats the rest.
   app.get('/robots.txt', (c) => {
+    const closed = [
+      'Disallow: /api/',
+      'Disallow: /admin',
+      'Disallow: /dashboard',
+      'Disallow: /settings',
+      'Disallow: /login',
+      'Disallow: /signup',
+    ]
     const body =
       c.var.config.deployment === 'staging'
         ? 'User-agent: *\nDisallow: /\n'
         : [
+            '# For AI agents: /llms.txt is the guide to the API. A collection is also plain text at',
+            '# /<owner>/<collection>/llms.txt, which any agent may read.',
+            '',
+            ...USER_FETCHERS.map((name) => `User-agent: ${name}`),
+            'Allow: /api/collections',
+            ...closed,
+            '',
             'User-agent: *',
-            'Disallow: /api/',
-            'Disallow: /admin',
-            'Disallow: /dashboard',
-            'Disallow: /settings',
-            'Disallow: /login',
-            'Disallow: /signup',
+            ...closed,
             '',
           ].join('\n')
     return c.text(body, 200, { 'cache-control': 'public, max-age=3600' })
@@ -411,11 +428,16 @@ export function createApp(setup: Setup) {
   app.route('/', statsRoutes())
   app.route('/', collectionRoutes())
 
-  // Everything else is a UI page, when the deployment renders one.
-  app.get('*', async (c) => {
-    const { renderPage } = setup(c)
-    if (!renderPage || c.req.path.startsWith('/api/'))
-      return c.json({ error: 'Not found', statusCode: 404 }, 404)
+  /**
+   * A page, given this app's API to call in-process: its calls are part of the page view,
+   * so they aren't budgeted or metered again. An anonymous visitor's page may come from, and
+   * go to, the colo's cache (page-cache.ts).
+   */
+  const servePage = (
+    c: Context<AppEnv>,
+    buildId: string | undefined,
+    render: (api: (req: Request) => Promise<Response>) => Promise<Response>,
+  ) => {
     // Hono throws reading executionCtx where there is none (Node).
     let ctx: ExecutionContext | undefined
     try {
@@ -424,13 +446,30 @@ export function createApp(setup: Setup) {
       ctx = undefined
     }
     const page: PageContext = { principal: c.var.principal, access: new Map() }
-    // An anonymous visitor's page may come from, and go to, the colo's cache (page-cache.ts).
-    return cachedPage(c, renderPage.buildId, () =>
-      renderPage(c.req.raw, async (req) => {
+    return cachedPage(c, buildId, () =>
+      render(async (req) => {
         inProcess.set(req, page)
         return app.fetch(req, c.env, ctx)
       }),
     )
+  }
+
+  // Collections as plain text, for agents.
+  app.route(
+    '/',
+    textRoutes((c, page) =>
+      servePage(c, setup(c).renderPage?.buildId, (api) =>
+        page((path) => api(new Request(new URL(path, c.req.url)))),
+      ),
+    ),
+  )
+
+  // Everything else is a UI page, when the deployment renders one.
+  app.get('*', async (c) => {
+    const { renderPage } = setup(c)
+    if (!renderPage || c.req.path.startsWith('/api/'))
+      return c.json({ error: 'Not found', statusCode: 404 }, 404)
+    return servePage(c, renderPage.buildId, (api) => renderPage(c.req.raw, api))
   })
 
   app.notFound((c) => c.json({ error: 'Not found', statusCode: 404 }, 404))

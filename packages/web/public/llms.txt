@@ -10,6 +10,29 @@ Command-line client (the Underlay CLI): https://www.underlay.org/docs/cli
 
 ---
 
+## Start Here: Reading a Collection
+
+Given a collection's page, https://www.underlay.org/:owner/:slug, fetch its plain-text page:
+
+https://www.underlay.org/:owner/:slug/llms.txt
+
+It says what the collection holds, lists its types and their fields, includes the README, and
+gives the full URL of each next step. A small collection's records are included (up to 100, when
+they fit). Public collections need no key.
+
+https://www.underlay.org/:owner/:slug/records.txt                → records with full values, one JSON
+    object per line, up to 100 a page (?type=TypeName for one type); a page ends with the URL of
+    the next
+https://www.underlay.org/:owner/:slug/v/1.2.0/llms.txt           → the same two at a version
+https://www.underlay.org/:owner/:slug/v/1.2.0/records.txt
+
+These are pages, not API calls: use them when your fetch tool does not open /api/ URLs. Programs,
+and anything reading a large collection, should use the API below. robots.txt closes /api/ to
+crawlers and opens /api/collections to fetchers acting for a person (Claude-User, ChatGPT-User,
+Perplexity-User, MistralAI-User).
+
+---
+
 ## Authentication
 
 1. API key (programmatic access):

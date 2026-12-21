@@ -3,13 +3,13 @@
  * cookie at all is kept in the colo's cache (`ports.cache`, the Cache API on Workers) and
  * served to the next such visitor without rendering it again.
  *
- * Only pages. API responses are not cached: an anonymous API call is metered and billed
+ * Only pages, the plain-text ones for agents (api/text.ts) included. API responses are not cached: an anonymous API call is metered and billed
  * to the collection's owner (billing/usage.ts), and a cached one would not be.
  *
  * Who gets a cached page: a GET with no principal, no `Cookie` and no `Authorization`
  * header, and no `token` in the query. Anyone signed in, holding a key or a share link, or
  * carrying any cookie gets a fresh render, and never fills the cache. What is kept: a 200
- * HTML response with no `Set-Cookie` and nothing marking it private.
+ * HTML or plain-text response with no `Set-Cookie` and nothing marking it private.
  *
  * How fresh. A collection's pages (`/:owner/:collection/...`) are keyed by the collection's
  * head version, visibility, and last update in D1, read on every request: a push, a
@@ -174,7 +174,7 @@ export async function cachedPage(
     res.status !== 200 ||
     !res.body ||
     res.headers.has('set-cookie') ||
-    !type.startsWith('text/html') ||
+    !/^text\/(html|plain)\b/.test(type) ||
     /private|no-store/.test(control)
   )
     return res

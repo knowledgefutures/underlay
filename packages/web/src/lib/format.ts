@@ -6,6 +6,17 @@ export function bareSemver(semver: string): string {
   return semver.replace(/^v/, '')
 }
 
+/** A collection as plain text for AI agents (server's api/text.ts); latest without a version. */
+export function textHref(
+  owner: string,
+  collection: string,
+  semver?: string,
+  page: 'llms.txt' | 'records.txt' = 'llms.txt',
+): string {
+  const base = `/${encodeURIComponent(owner)}/${encodeURIComponent(collection)}`
+  return `${base}${semver ? `/v/${encodeURIComponent(bareSemver(semver))}` : ''}/${page}`
+}
+
 /**
  * A hash with its prefix. Version ids carry one (`ul:ver:<hex>`, and `ulv2:<hex>` for v2);
  * v1's were bare SHA-256 hex, so those get `sha256:`.

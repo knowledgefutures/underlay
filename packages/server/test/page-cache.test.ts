@@ -170,6 +170,13 @@ describe('crawlers', () => {
     const body = await res.text()
     expect(body).toContain('Disallow: /api/')
     expect(body).not.toMatch(/Disallow: \/\n/)
+    // Fetchers acting for a person may read collections; only they may.
+    const [people, everyone] = body.split('User-agent: *') as [string, string]
+    expect(people).toContain('User-agent: Claude-User\n')
+    expect(people).toContain('Allow: /api/collections\n')
+    expect(people).toContain('Disallow: /api/\n')
+    expect(people).toContain('Disallow: /settings\n')
+    expect(everyone).not.toContain('Allow:')
     expect((await prod.fetch(new Request('http://test/'))).headers.get('x-robots-tag')).toBe(null)
   })
 })

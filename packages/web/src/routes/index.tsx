@@ -481,7 +481,9 @@ function UseTheData({ example }: { example: HomeExample | null }) {
                 <a href="/llms.txt" className="text-link font-mono text-xs hover:underline">
                   underlay.org/llms.txt
                 </a>{' '}
-                for AI agents and coding assistants.
+                for AI agents and coding assistants. Each collection is also available as plain
+                text, with its types, fields, and records, at its address followed by{' '}
+                <code className="font-mono text-xs">/llms.txt</code>.
               </p>
             </TabCopy>
             <div className="border-rule rounded-surface min-w-0 border p-4 text-sm leading-relaxed">
@@ -489,8 +491,7 @@ function UseTheData({ example }: { example: HomeExample | null }) {
                 Example prompt
               </p>
               <p>
-                Using underlay.org/llms.txt, get the {type} records from underlay.org/{path}{' '}
-                {semver} and summarize them in a table.
+                Read underlay.org/{path}/llms.txt and summarize the {type} records in a table.
               </p>
             </div>
           </>

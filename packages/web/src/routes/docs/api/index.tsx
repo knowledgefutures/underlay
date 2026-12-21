@@ -19,6 +19,12 @@ export default function DocsApi() {
         </a>
         .
       </p>
+      <p>
+        AI agents can also read a collection as plain text, outside the API: add{' '}
+        <code>/llms.txt</code> to its page address for its types, fields, and README, or{' '}
+        <code>/records.txt</code> for its records with full values, up to 100 a page. Both work at a
+        version too (<code>/:owner/:slug/v/1.2.0/records.txt</code>).
+      </p>
 
       <h2 id="base-url">Base URL</h2>
       <pre className="bg-ink text-parchment rounded-surface overflow-x-auto p-3 text-xs">

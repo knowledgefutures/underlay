@@ -21,6 +21,7 @@ import { assetTags } from 'virtual:underlay/client-assets'
 
 import { routes } from '~/App'
 import { type ApiFn, setSsrApiResolver } from '~/lib/fetch-base'
+import { textHref } from '~/lib/format'
 import { escapeHtml } from '~/lib/markdown'
 
 import template from '../index.html?raw'
@@ -112,6 +113,13 @@ function pageMeta(context: StaticHandlerContext): { title?: string; description?
   }
 }
 
+/** A collection page's plain-text twin (server's api/text.ts), at the version it shows. */
+function textPath(context: StaticHandlerContext): string | null {
+  const { owner, collection, n } = context.matches.at(-1)?.params ?? {}
+  if (!owner || !collection || context.statusCode !== 200) return null
+  return textHref(owner, collection, n)
+}
+
 async function render(req: Request): Promise<Response> {
   // With generateMiddlewareResponse, route middleware (requireAuth) runs around
   // the loaders; without it the static handler skips middleware entirely.
@@ -172,6 +180,15 @@ async function renderContext(context: StaticHandlerContext): Promise<Response> {
       out,
       '</head>',
       `<meta name="description" content="${escapeHtml(description)}" />\n</head>`,
+    )
+  }
+
+  const text = textPath(context)
+  if (text) {
+    out = fill(
+      out,
+      '</head>',
+      `<link rel="alternate" type="text/plain" title="This collection as plain text, for AI agents" href="${escapeHtml(text)}" />\n</head>`,
     )
   }
 

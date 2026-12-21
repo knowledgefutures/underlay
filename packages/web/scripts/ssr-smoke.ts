@@ -295,6 +295,32 @@ try {
       ],
       lacks: ['<script>alert(1)</script>'],
     },
+    // Agents: the site's guide and the collection's plain-text page, in the head and the page.
+    {
+      path: '/org/authors',
+      status: 200,
+      has: [
+        'title="Guide for AI agents" href="/llms.txt"',
+        'for AI agents" href="/org/authors/llms.txt"',
+        'This collection as plain text',
+      ],
+    },
+    {
+      path: '/org/authors/v/1.0.0/records',
+      status: 200,
+      has: [
+        'for AI agents" href="/org/authors/v/1.0.0/llms.txt"',
+        'href="/org/authors/v/1.0.0/records.txt?type=Author"',
+      ],
+    },
+    { path: '/explore', status: 200, lacks: ['This collection as plain text'] },
+    {
+      path: '/org/authors/llms.txt',
+      status: 200,
+      has: ['# org/authors', 'People who wrote things.', '"name":"Ada Lovelace"'],
+      lacks: ['Kurt', '<html'],
+    },
+    { path: '/org/secret/llms.txt', status: 404, lacks: ['<html'] },
     // Members see the private set too.
     { path: '/org/authors', status: 200, has: ['3 records'], user: 'u1' },
     {
@@ -826,7 +852,9 @@ try {
     if (c.location && r.headers.get('location') !== c.location) {
       problems.push(`location ${r.headers.get('location')}, expected ${c.location}`)
     }
-    if (c.status === 200) {
+    if (c.path.endsWith('.txt')) {
+      if (!r.headers.get('content-type')?.startsWith('text/plain')) problems.push('not plain text')
+    } else if (c.status === 200) {
       if (!r.headers.get('content-type')?.startsWith('text/html')) problems.push('not HTML')
       // Every rendered page hydrates: the router data and the built client entry.
       for (const s of ['window.__staticRouterHydrationData=', '/assets/entry-client-']) {
