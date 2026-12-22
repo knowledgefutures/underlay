@@ -6,6 +6,7 @@ import { createApp } from '../src/app.js'
 import { authenticator, createAuth, keyConfig } from '../src/auth/auth.js'
 import { createKf } from '../src/auth/kf.js'
 import * as schema from '../src/db/schema.js'
+import { memoryRateLimiter } from '../src/lib/limits.js'
 import { cleanup, harness } from './harness.js'
 import { kfConsole } from './kf-console.js'
 
@@ -322,6 +323,14 @@ describe('events from KF Auth', () => {
     people.ada = 'ada@new.example'
     await event('user.updated', 'ada')
     expect((await userOf('ada'))!.email).toBe('ada@new.example')
+  })
+
+  it('takes them whatever the request budget', async () => {
+    const { h, event, call, sessions } = await withKeys()
+    h.ports.rateLimit = memoryRateLimiter({ anon: 0, user: 0, page: 0 })
+    expect((await call('/api/health')).status).toBe(429)
+    expect((await event('user.banned', 'ada')).status).toBe(200)
+    expect(await sessions()).toBe(0)
   })
 
   it('takes only a call signed for its body', async () => {

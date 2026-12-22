@@ -10,6 +10,8 @@ import type { Db } from '../ports.js'
 import { jsonError } from './access.js'
 import { BodyTooLarge, readBytes } from './body.js'
 
+export const KF_WEBHOOK_PATH = '/api/kf/webhooks'
+
 const MAX_BODY = 64 * 1024
 /** `metadata.disabledBy` of a key a ban disabled: ending the ban enables only those. */
 const BY_BAN = 'kf-ban'
@@ -44,7 +46,9 @@ async function setKeys(db: Db, userId: string, enabled: boolean) {
 export function kfWebhookRoutes() {
   const app = new Hono<AppEnv>()
 
-  app.post('/api/kf/webhooks', async (c) => {
+  app.post(KF_WEBHOOK_PATH, async (c) => {
+    const token = c.req.header('kf-console-token')
+    if (!token) return jsonError(c, 401, 'Unauthorized')
     let bytes: Uint8Array<ArrayBuffer>
     try {
       bytes = await readBytes(c, MAX_BODY)
@@ -53,8 +57,8 @@ export function kfWebhookRoutes() {
       throw err
     }
     const kf = c.var.kf
-    const registered = new URL('/api/kf/webhooks', c.var.config.appUrl).href
-    if (!(await kf?.isConsoleCall(c.req.header('kf-console-token'), 'POST', registered, bytes)))
+    const registered = new URL(KF_WEBHOOK_PATH, c.var.config.appUrl).href
+    if (!(await kf?.isConsoleCall(token, 'POST', registered, bytes)))
       return jsonError(c, 401, 'Unauthorized')
     let body: { event?: unknown; data?: { userId?: unknown } } | null
     try {
