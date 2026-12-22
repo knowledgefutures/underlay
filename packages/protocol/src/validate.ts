@@ -31,7 +31,7 @@ import { MAX_PATTERN_LENGTH, MAX_SCHEMA_BYTES } from './constants.js'
 import { hashSchema } from './hash.js'
 import { checkTypeSlug } from './input-rules.js'
 import { jcs } from './jcs.js'
-import { slowPattern } from './regex-safety.js'
+import { hasChoices, MAX_WORK, slowPattern, TooMuchWork } from './regex-safety.js'
 import { utf8ByteLength } from './utf8.js'
 
 /**
@@ -92,14 +92,45 @@ const NOT_DRAFT_07 = [
 const isObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v)
 
+/** The steps checking one record may take, a step being one subschema applied to one value. */
+const STEPS = 100_000
+const STEPS_PER_VALUE = 200
+const MAX_STEPS = 10_000_000
+
+let stepsLeft = Infinity
+
+/** What applying a subschema costs in steps, without the subschemas in it: more for long lists. */
+function costOf(schema: Record<string, unknown>): number {
+  let items = 0
+  for (const k of ['allOf', 'anyOf', 'oneOf', 'items', 'required'])
+    if (Array.isArray(schema[k])) items += schema[k].length
+  for (const k of ['properties', 'patternProperties', 'dependencies'])
+    if (isObject(schema[k])) items += Object.keys(schema[k]).length
+  // A value that isn't the one named puts the whole list in its message.
+  for (const k of ['enum', 'const'])
+    if (schema[k] !== undefined) items += JSON.stringify(schema[k]).length / 8
+  return 1 + Math.floor(items / 4)
+}
+
+const counters = new Map<number, () => undefined>()
+
 /**
- * How many `$ref`s checking one record may follow: some, and some for each value in it. A
- * schema may be recursive, but one whose `$ref`s fan out (each definition naming the next
- * twice) would follow twice as many at each level, on any record.
+ * Count each time the library applies `schema`: it then reads `$recursiveAnchor` once, a
+ * keyword draft-07 doesn't have.
  */
-const REFS = 20_000
-const REFS_PER_VALUE = 200
-const MAX_REFS = 10_000_000
+function countSteps(schema: Record<string, unknown>): number {
+  const cost = costOf(schema)
+  let get = counters.get(cost)
+  if (!get) {
+    get = () => {
+      if ((stepsLeft -= cost) < 0) throw new Error('its "$ref"s expand too far')
+      return undefined
+    }
+    counters.set(cost, get)
+  }
+  Object.defineProperty(schema, '$recursiveAnchor', { get, enumerable: false, configurable: true })
+  return cost
+}
 
 // --- Compile ------------------------------------------------------------------
 
@@ -206,22 +237,20 @@ function build(schema: unknown): SchemaValidator {
   )
   const shortCircuit = refsMeta || hasBranching(body)
 
-  // Every `$ref` is looked up here, which is where they are counted.
-  let refsLeft = 0
-  const counted = new Proxy(lookup, {
-    get(target, uri) {
-      if (--refsLeft < 0) throw new Error('its "$ref"s expand too far')
-      return target[uri as string]
-    },
-  })
+  let cost = 0
+  for (const sub of new Set(Object.values(lookup))) if (isObject(sub)) cost += countSteps(sub)
 
   return (data) => {
     try {
       const instance = bare(data)
-      refsLeft = Math.min(MAX_REFS, REFS + REFS_PER_VALUE * countValues(instance))
+      const values = countValues(instance)
+      stepsLeft = Math.max(
+        values * cost,
+        Math.min(MAX_STEPS, STEPS + values * (STEPS_PER_VALUE + 4 * cost)),
+      )
       // '2019-09' only changes `$ref` handling here (siblings are applied); the
       // later-draft keywords it would add were removed by `toDialect`.
-      const result = interpret(instance, body, '2019-09', counted, shortCircuit)
+      const result = interpret(instance, body, '2019-09', lookup, shortCircuit)
       if (result.valid) return []
       // The verdict is the library's. A message we fail to word must never turn
       // an invalid record into a valid one.
@@ -231,6 +260,8 @@ function build(schema: unknown): SchemaValidator {
       // A schema that recurses without consuming data, e.g. `{"$ref":"#"}`,
       // overflows the stack. Report it against the record, don't crash the push.
       return [`/ schema could not be applied: ${(err as Error).message}`]
+    } finally {
+      stepsLeft = Infinity
     }
   }
 }
@@ -705,33 +736,53 @@ export function checkSchema(slug: string, body: unknown): string | null {
 /** The most different patterns with repeats one push's new schemas may hold. */
 export const MAX_NEW_PATTERNS = 1_000
 
+function isPattern(p: string): boolean {
+  try {
+    return Boolean(new RegExp(p, 'u'))
+  } catch {
+    return false
+  }
+}
+
+/** The patterns of one push's new schemas: those already judged, and what the rest may cost. */
+export class PatternChecks {
+  readonly judged = new Map<string, boolean>()
+  readonly work = { left: MAX_WORK }
+}
+
 /**
  * Why a schema's patterns could take minutes to run, or null: a `pattern` or
  * `patternProperties` key that can match one text in very many ways (`slowPattern`), so
  * JavaScript's engine tries them all on a text that doesn't match. Apart from
  * `checkSchema`, so a server can apply it to new schemas only and keep accepting the ones
- * collections already have. `checked` holds the patterns already judged: pass one map for
- * all of a push's schemas.
+ * collections already have. Pass one `checks` for all of a push's schemas.
  */
 export function checkPatternSafety(
   slug: string,
   body: unknown,
-  checked = new Map<string, boolean>(),
+  checks = new PatternChecks(),
 ): string | null {
-  const slow = findPattern(body, (p) => {
-    let v = checked.get(p)
-    // Past the limit the rest go unchecked: the push is refused below.
-    if (v === undefined && checked.size <= MAX_NEW_PATTERNS && /[*+?{]/.test(p))
-      checked.set(p, (v = slowPattern(p)))
-    return v ?? false
-  })
+  const { judged, work } = checks
+  let slow: string | null
+  try {
+    slow = findPattern(body, (p) => {
+      let v = judged.get(p)
+      // Past the limit the rest go unchecked: the push is refused below.
+      if (v === undefined && judged.size <= MAX_NEW_PATTERNS && hasChoices(p))
+        judged.set(p, (v = isPattern(p) && slowPattern(p, work)))
+      return v ?? false
+    })
+  } catch (err) {
+    if (!(err instanceof TooMuchWork)) throw err
+    return `Schema "${slug}" has patterns too complex to check; use fewer or simpler ones`
+  }
   if (slow)
     return (
       `Schema "${slug}" has a ${slow} that can match the same text in very many ways ` +
       '(like "(a+)+" or "(a|a)+"), which can take minutes to test; rewrite it so its ' +
       'repeats and alternatives do not overlap'
     )
-  return checked.size > MAX_NEW_PATTERNS
+  return judged.size > MAX_NEW_PATTERNS
     ? `Schema "${slug}" brings the push over ${MAX_NEW_PATTERNS} different patterns with repeats`
     : null
 }
@@ -751,8 +802,9 @@ function findPattern(node: unknown, bad: (pattern: string) => boolean): string |
   }
   if (!isObject(node)) return null
   for (const [key, value] of Object.entries(node)) {
-    // A `pattern` member inside instance data is no regex.
-    if (DATA_KEYWORDS.has(key)) continue
+    // A `pattern` member inside instance data is no regex. Examples are a list: an object
+    // under that name, inside a keyword draft-07 doesn't have, is a schema a `$ref` can name.
+    if (DATA_KEYWORDS.has(key) && !(key === 'examples' && isObject(value))) continue
     if (key === 'pattern' && typeof value === 'string' && bad(value)) return '"pattern"'
     // Keys of patternProperties are regexes too; v1 didn't bound them.
     if (key === 'patternProperties' && isObject(value)) {

@@ -13,10 +13,21 @@
  *   same text (`a*a*a*a*`). Two or three are common (`\S+@\S+\.\S+`) and accepted.
  *
  * Any unbounded repeat inside another is refused too (`hasNestedRepeat`), though some of
- * those would run fast. Lookarounds are checked on
- * their own, a back-reference counts as one character, and a repeat of more than
- * MAX_COPIES counts as unbounded.
+ * those would run fast. Lookarounds are checked on their own, a back-reference inside a
+ * repeat counts as any text, and a repeat of more than MAX_COPIES counts as unbounded.
  */
+
+/** What checking patterns may still cost, in steps; one is shared by all of a push's. */
+export interface Work {
+  left: number
+}
+
+/** The patterns cost more to check than `Work` allows. */
+export class TooMuchWork extends Error {}
+
+function spend(work: Work, steps: number): void {
+  if ((work.left -= steps) < 0) throw new TooMuchWork()
+}
 
 /** A quantifier at `i`, if any: its length and its bounds. */
 function quantifierAt(p: string, i: number): { len: number; min: number; max: number } | null {
@@ -89,6 +100,7 @@ const MAX_STATES = 300
 
 type Node =
   | { t: 'char'; src: string }
+  | { t: 'backreference' }
   /** Matches nothing or fails: an anchor, a lookaround. */
   | { t: 'empty' }
   | { t: 'seq'; of: Node[] }
@@ -98,6 +110,8 @@ type Node =
 /** Read a pattern `new RegExp(p, 'u')` accepts, and the lookarounds in it. */
 function parse(p: string): Node[] {
   const roots: Node[] = []
+  // The flag groups open here (`(?i:`), which each character in them is read under.
+  const flags: string[] = []
   let i = 0
   const alternatives = (): Node => {
     const of: Node[] = [sequence()]
@@ -122,7 +136,10 @@ function parse(p: string): Node[] {
       const look = /^\(\?<?[=!]/.exec(p.slice(i))
       const open = look ?? /^\(\?(?:<[^>]*>|[a-z-]*:)/.exec(p.slice(i)) ?? ['(']
       i += open[0].length
+      const flagged = /^\(\?[a-z-]+:$/.test(open[0])
+      if (flagged) flags.push(open[0])
       const inner = alternatives()
+      if (flagged) flags.pop()
       i++ // the ")"
       if (!look) return inner
       roots.push(inner)
@@ -132,7 +149,8 @@ function parse(p: string): Node[] {
     i = atomEnd(p, i)
     const src = p.slice(from, i)
     if (src === '^' || src === '$' || src === '\\b' || src === '\\B') return { t: 'empty' }
-    return { t: 'char', src: /^\\(?:k<|[1-9])/.test(src) ? '[^]' : src }
+    if (/^\\(?:k<|[1-9])/.test(src)) return { t: 'backreference' }
+    return { t: 'char', src: flags.join('') + src + ')'.repeat(flags.length) }
   }
   roots.push(alternatives())
   return roots
@@ -157,10 +175,11 @@ interface Automaton {
 
 class TooManyStates extends Error {}
 
-function automaton(root: Node, maxCopies: number): Automaton {
+function automaton(root: Node, maxCopies: number, work: Work): Automaton {
   const chars: string[] = []
   const next: Ways[] = []
   const add = (to: Ways, from: Ways, times = 1) => {
+    spend(work, from.size)
     if (times) for (const [s, n] of from) to.set(s, (to.get(s) ?? 0) + n * times)
   }
   const follow = (last: Ways, first: Ways) => {
@@ -178,7 +197,11 @@ function automaton(root: Node, maxCopies: number): Automaton {
     }
     return all
   }
-  const build = (n: Node): Part => {
+  const ANY: Node = { t: 'char', src: '[^]' }
+  const build = (n: Node, repeated: boolean): Part => {
+    // Inside a repeat it may be empty one round and long the next.
+    if (n.t === 'backreference')
+      return build(repeated ? { t: 'repeat', of: ANY, min: 0, max: Infinity } : ANY, repeated)
     if (n.t === 'empty') return { empty: 1, first: new Map(), last: new Map() }
     if (n.t === 'char') {
       if (chars.length >= MAX_STATES && maxCopies > 1) throw new TooManyStates()
@@ -186,10 +209,10 @@ function automaton(root: Node, maxCopies: number): Automaton {
       next.push(new Map())
       return { empty: 0, first: new Map([[s, 1]]), last: new Map([[s, 1]]) }
     }
-    if (n.t === 'seq') return join(n.of.map(build))
+    if (n.t === 'seq') return join(n.of.map((of) => build(of, repeated)))
     if (n.t === 'alt') {
       const all: Part = { empty: 0, first: new Map(), last: new Map() }
-      for (const p of n.of.map(build)) {
+      for (const p of n.of.map((of) => build(of, repeated))) {
         all.empty += p.empty
         add(all.first, p.first)
         add(all.last, p.last)
@@ -197,21 +220,26 @@ function automaton(root: Node, maxCopies: number): Automaton {
       return all
     }
     if (n.max === 0) return { empty: 1, first: new Map(), last: new Map() }
+    // A back-reference repeated on its own is one text repeated.
+    if (n.of.t === 'backreference') {
+      if (repeated) return build(n.of, true)
+      n = { ...n, of: ANY }
+    }
     if (n.max <= maxCopies || n.max === 1) {
-      const copies = Array.from({ length: n.max }, () => build(n.of))
+      const copies = Array.from({ length: n.max }, () => build(n.of, repeated || n.max > 1))
       // Each optional copy holds the ones after it: `a{0,2}` is `(a(a)?)?`. An optional copy
       // that matches nothing is not tried, so there is one way to be empty.
       let rest: Part = { empty: 1, first: new Map(), last: new Map() }
       for (const p of copies.slice(n.min).reverse()) rest = { ...join([p, rest]), empty: 1 }
       return join([...copies.slice(0, n.min), rest])
     }
-    const p = build(n.of)
+    const p = build(n.of, true)
     follow(p.last, p.first)
     // `(a?){20}`: each round may be the empty one, so there are many ways to share the text.
     if (p.empty && n.min > maxCopies) follow(p.last, p.first)
     return n.min === 0 ? { ...p, empty: 1 } : p
   }
-  const { first } = build(root)
+  const { first } = build(root, false)
   return { chars, next, first }
 }
 
@@ -220,9 +248,39 @@ function automaton(root: Node, maxCopies: number): Automaton {
 const ASCII = Array.from({ length: 128 }, (_, i) => String.fromCharCode(i))
 const OTHERS = [...'\u00a0éÉßΩωЖжאع१中あ한\u0301\u2003\u2028€😀']
 
+/** A character of each general category in each run of 128 (scripts have runs of their own). */
+let wide: string[] | undefined
+function wideAlphabet(): string[] {
+  if (wide) return wide
+  const categories =
+    'Lu Ll Lt Lm Lo Mn Mc Me Nd Nl No Pc Pd Ps Pe Pi Pf Po Sm Sc Sk So Zs Zl Zp Cc Cf Co Cn'
+      .split(' ')
+      .map((c) => new RegExp(`^\\p{${c}}$`, 'u'))
+  wide = []
+  // The planes characters are assigned in: 0, 1, the starts of 2 and 3, and 14.
+  for (const [from, to] of [
+    [0, 0x20100],
+    [0x30000, 0x30100],
+    [0xe0000, 0xe0200],
+  ] as const) {
+    for (let run = from; run < to; run += 128) {
+      const found = new Set<RegExp>()
+      for (let cp = run; cp < run + 128; cp++) {
+        if (cp >= 0xd800 && cp <= 0xdfff) continue
+        const c = String.fromCodePoint(cp)
+        const category = categories.find((re) => re.test(c))
+        if (!category || found.has(category)) continue
+        found.add(category)
+        wide.push(c)
+      }
+    }
+  }
+  return wide
+}
+
 /** Characters to try classes on: ASCII, some others, and those the pattern names. */
 function alphabet(pattern: string): string[] {
-  const out = new Set([...ASCII, ...OTHERS])
+  const out = new Set([...ASCII, ...OTHERS, ...(/\\[pP]\{/.test(pattern) ? wideAlphabet() : [])])
   const name = (cp: number) => {
     for (const c of [cp - 1, cp, cp + 1])
       if (c >= 0 && c <= 0x10ffff && (c < 0xd800 || c > 0xdfff)) out.add(String.fromCodePoint(c))
@@ -237,45 +295,63 @@ function alphabet(pattern: string): string[] {
 
 /** Texts this long, or a loop round this many states, are enough to tell. */
 const STEPS = 48
-const MANY = 1e7
+const MANY = 1e6
+/** Texts followed at a time. */
+const BEAM = 8
 /** Loops in a row that share text: this many links between them are too many. */
 const MAX_LINKS = 2
 
-/** Whether some short text can be matched in a great many ways, choosing each next character greedily. */
-function manyWays(a: Automaton, letters: string[], states: Map<string, number[]>): boolean {
+/** Whether some short text can be matched in a great many ways, following the likeliest few. */
+function manyWays(a: Automaton, states: Map<string, number[]>, work: Work): boolean {
   for (const start of [a.first, new Map(a.chars.map((_, s) => [s, 1]))]) {
-    let at: Ways = start
-    for (let step = 0; step < STEPS && at.size; step++) {
-      let best: Ways = new Map()
-      let most = 0
-      for (const letter of letters) {
-        const here: Ways = new Map()
-        let sum = 0
-        for (const s of states.get(letter)!) {
-          const n = at.get(s)
-          if (!n) continue
-          for (const [to, ways] of a.next[s]!) here.set(to, (here.get(to) ?? 0) + n * ways)
-          sum += n * a.next[s]!.size
+    let texts: { at: Ways; sum: number }[] = [{ at: start, sum: 0 }]
+    for (let step = 0; step < STEPS && texts.length; step++) {
+      const longer = new Map<string, { at: Ways; sum: number }>()
+      for (const { at } of texts) {
+        for (const taking of states.values()) {
+          spend(work, taking.length)
+          const here: Ways = new Map()
+          let sum = 0
+          for (const s of taking) {
+            const n = at.get(s)
+            if (!n) continue
+            spend(work, a.next[s]!.size)
+            for (const [to, ways] of a.next[s]!) {
+              const all = (here.get(to) ?? 0) + n * ways
+              if (all > MANY) return true
+              here.set(to, all)
+              sum += n * ways
+            }
+          }
+          // Texts that lead to the same states in as many ways are one.
+          spend(work, here.size)
+          if (sum) longer.set([...here].join(), { at: here, sum })
         }
-        if (sum > most) [best, most] = [here, sum]
       }
-      for (const n of best.values()) if (n > MANY) return true
-      at = best
+      texts = [...longer.values()].sort((x, y) => y.sum - x.sum).slice(0, BEAM)
     }
   }
   return false
 }
 
+/** Steps enough for a thousand ordinary patterns: a few seconds at most. */
+export const MAX_WORK = 30_000_000
+
+/** Whether a pattern has a repeat, or alternatives enough to add up without one. */
+export const hasChoices = (pattern: string): boolean =>
+  /[*+?{]/.test(pattern) || pattern.split('|').length > 16
+
 /** Whether matching `pattern` can take exponential time, or a high power of the text's length. */
-export function slowPattern(pattern: string): boolean {
+export function slowPattern(pattern: string, work: Work = { left: MAX_WORK }): boolean {
   if (hasNestedRepeat(pattern)) return true
-  if (!/[*+?{]/.test(pattern)) return false
+  if (!hasChoices(pattern)) return false
   const tried = alphabet(pattern)
   const sets = new Map<string, Set<string>>()
   const setOf = (src: string) => {
     let s = sets.get(src)
     if (!s) {
       const re = new RegExp(`^${src}$`, 'u')
+      spend(work, tried.length)
       sets.set(src, (s = new Set(tried.filter((c) => re.test(c)))))
     }
     return s
@@ -283,36 +359,42 @@ export function slowPattern(pattern: string): boolean {
   return parse(pattern).some((root) => {
     let a: Automaton
     try {
-      a = automaton(root, MAX_COPIES)
+      a = automaton(root, MAX_COPIES, work)
     } catch (err) {
       if (!(err instanceof TooManyStates)) throw err
-      a = automaton(root, 1)
+      a = automaton(root, 1, work)
     }
-    return isSlow(a, a.chars.map(setOf))
+    return isSlow(a, a.chars.map(setOf), work)
   })
 }
 
 const common = (a: Set<string>, b: Set<string>) => new Set([...a].filter((c) => b.has(c)))
 
-function isSlow(a: Automaton, sets: Set<string>[]): boolean {
+function isSlow(a: Automaton, sets: Set<string>[], work: Work): boolean {
   const n = a.chars.length
   const overlaps = new Map<string, boolean>()
   const overlap = (p: number, q: number) => {
     const key = `${a.chars[p]}\0${a.chars[q]}`
     let v = overlaps.get(key)
-    if (v === undefined) overlaps.set(key, (v = common(sets[p]!, sets[q]!).size > 0))
+    if (v === undefined) {
+      spend(work, sets[p]!.size)
+      overlaps.set(key, (v = common(sets[p]!, sets[q]!).size > 0))
+    }
     return v
   }
   // The states each can reach, itself only round a loop.
   const reach = a.next.map((_, s) => {
     const seen = new Set<number>()
     const todo = [s]
-    while (todo.length)
-      for (const t of a.next[todo.pop()!]!.keys())
+    while (todo.length) {
+      const to = a.next[todo.pop()!]!
+      spend(work, to.size)
+      for (const t of to.keys())
         if (!seen.has(t)) {
           seen.add(t)
           todo.push(t)
         }
+    }
     return seen
   })
   const sameLoop = (p: number, q: number) => reach[p]!.has(q) && reach[q]!.has(p)
@@ -329,6 +411,7 @@ function isSlow(a: Automaton, sets: Set<string>[]): boolean {
     const [p, q] = todo.pop()!
     for (const p2 of a.next[p]!.keys()) {
       if (!sameLoop(p, p2)) continue
+      spend(work, a.next[q]!.size)
       for (const q2 of a.next[q]!.keys()) {
         if (!sameLoop(q, q2) || !overlap(p2, q2)) continue
         if (p2 === q2) {
@@ -344,15 +427,16 @@ function isSlow(a: Automaton, sets: Set<string>[]): boolean {
   }
 
   // One letter of each kind: letters the same states take are the same here.
-  const kinds = new Map<string, string>()
+  const kinds = new Set<string>()
   const states = new Map<string, number[]>()
   for (const letter of new Set(sets.flatMap((s) => [...s]))) {
+    spend(work, n)
     const taking = sets.flatMap((set, s) => (set.has(letter) ? [s] : []))
     if (kinds.has(taking.join())) continue
-    kinds.set(taking.join(), letter)
+    kinds.add(taking.join())
     states.set(letter, taking)
   }
-  if (manyWays(a, [...states.keys()], states)) return true
+  if (manyWays(a, states, work)) return true
 
   // Loops of one state in a row, each able to take the text between it and the next.
   const loops = a.chars.flatMap((_, s) => (a.next[s]!.has(s) ? [s] : []))
@@ -362,7 +446,7 @@ function isSlow(a: Automaton, sets: Set<string>[]): boolean {
     let most = 0
     for (const p of loops) {
       if (p >= q || !reach[p]!.has(q)) continue
-      most = Math.max(most, links.get(p)! + (linked(a, sets, p, q) ? 1 : 0))
+      most = Math.max(most, links.get(p)! + (linked(a, sets, p, q, work) ? 1 : 0))
     }
     links.set(q, most)
     if (most > MAX_LINKS) return true
@@ -371,17 +455,23 @@ function isSlow(a: Automaton, sets: Set<string>[]): boolean {
 }
 
 /** Whether loop `p` leads to loop `q` on a text both can also go round on. */
-function linked(a: Automaton, sets: Set<string>[], p: number, q: number): boolean {
+function linked(a: Automaton, sets: Set<string>[], p: number, q: number, work: Work): boolean {
+  spend(work, sets[p]!.size)
   const both = common(sets[p]!, sets[q]!)
   if (!both.size) return false
   const seen = new Set([p])
   const todo = [p]
-  while (todo.length)
-    for (const t of a.next[todo.pop()!]!.keys()) {
+  while (todo.length) {
+    const to = a.next[todo.pop()!]!
+    spend(work, to.size)
+    for (const t of to.keys()) {
       if (t === q) return true
-      if (seen.has(t) || !common(sets[t]!, both).size) continue
+      if (seen.has(t)) continue
+      spend(work, sets[t]!.size)
+      if (!common(sets[t]!, both).size) continue
       seen.add(t)
       todo.push(t)
     }
+  }
   return false
 }

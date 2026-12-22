@@ -45,6 +45,7 @@ export {
   compileSchema,
   type ExtraFieldWarning,
   findExtraFields,
+  PatternChecks,
   SchemaError,
   type SchemaValidator,
   stripToSchema,

@@ -12,7 +12,7 @@ import {
   SchemaError,
   stripToSchema,
 } from '../src/index.js'
-import { validatorCacheSize } from '../src/validate.js'
+import { PatternChecks, validatorCacheSize } from '../src/validate.js'
 
 const errors = (schema: unknown, data: unknown) => compileSchema(schema)(data)
 const valid = (schema: unknown, data: unknown) => errors(schema, data).length === 0
@@ -327,6 +327,17 @@ describe('compileSchema', () => {
     expect(fans('d30')).toEqual([])
     expect(fans('d0')).toEqual(['/ schema could not be applied: its "$ref"s expand too far'])
 
+    // A definition that is itself long counts for more.
+    const long = { allOf: Array.from({ length: 9_000 }, () => ({ type: 'object' })) }
+    expect(
+      compileSchema({ definitions: { ...definitions, d10: long }, $ref: '#/definitions/d0' })({}),
+    ).toEqual(['/ schema could not be applied: its "$ref"s expand too far'])
+    // Without $refs a long schema is fine on a long record.
+    const wide = {
+      items: { anyOf: Array.from({ length: 2_000 }, (_, i) => ({ const: i })) },
+    }
+    expect(valid(wide, Array(100).fill(1_999))).toBe(true)
+
     // The limit grows with the record: a long list of references is fine.
     const list = compileSchema({
       definitions: {
@@ -518,6 +529,16 @@ describe('checkSchema', () => {
       '^a*a*a*a*b$',
       '^.*a.*b.*c.*d$',
       '^(\\w+\\s?){1,5}$',
+      // Without a repeat, but with many alternatives.
+      '^' + '(a|a)'.repeat(24) + '$',
+      '^((a|a|xy|xz|xw){8}){3}$',
+      '^(?:((a|a){8}){3}!|' + 'c?'.repeat(20) + ')$',
+      // Flags inside the pattern, back-references, scripts.
+      '^(?i:(a|A)+)$',
+      '^(?s:(.|\\n)+)b$',
+      '^(x?)(\\1ab|ab)+$',
+      '^(abc)(\\1d|abcd)+$',
+      '^(\\p{Script=Thai}|\\p{L})+$',
     ])
       expect(
         checkPatternSafety('T', { properties: { s: { type: 'string', pattern: p } } }),
@@ -544,10 +565,21 @@ describe('checkSchema', () => {
       '^((25[0-5]|(2[0-4]|1\\d|[1-9]|)\\d)\\.?\\b){4}$',
       '^(?<y>\\d{4})-(\\w)\\2+$',
       "^[\\p{L}\\p{M}' -]+$",
+      '^(\\p{Lu}|\\p{Ll}|\\p{N})+$',
+      '^(?-i:(a|A)+)$',
+      '^(.)(.)(.)(.)\\4\\3\\2\\1$',
+      '^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|january|february|march|april|june)$',
     ])
       expect(checkPatternSafety('T', { properties: { s: { type: 'string', pattern: p } } })).toBe(
         null,
       )
+    // Wherever a $ref can reach.
+    expect(
+      checkPatternSafety('T', {
+        extra: { examples: { pattern: '^(a|a)+$' } },
+        $ref: '#/extra/examples',
+      }),
+    ).toMatch(/very many ways/)
     // checkSchema itself still accepts it: schemas collections already hold keep working.
     expect(checkSchema('T', { properties: { s: { type: 'string', pattern: '^(a+)+$' } } })).toBe(
       null,
@@ -565,10 +597,17 @@ describe('checkSchema', () => {
         Array.from({ length: n }, (_, i) => [`^x${from + i}+$`, {}]),
       ),
     })
-    const checked = new Map<string, boolean>()
+    const checked = new PatternChecks()
     expect(checkPatternSafety('A', schema(0, 600), checked)).toBe(null)
     expect(checkPatternSafety('B', schema(0, 600), checked)).toBe(null)
     expect(checkPatternSafety('C', schema(600, 600), checked)).toMatch(/over 1000 different/)
+
+    // Patterns that take long to check run into their own limit.
+    const dense = Array.from({ length: 80 }, (_, i) => `${String.fromCharCode(0x4e00 + i)}.`)
+    const patternProperties = Object.fromEntries(
+      Array.from({ length: 50 }, (_, i) => [`(?:${i}|${dense.join('|')})+`, {}]),
+    )
+    expect(checkPatternSafety('D', { patternProperties })).toMatch(/too complex to check/)
   })
 
   it('checkSchemaFull applies every acceptance rule, and never throws', () => {

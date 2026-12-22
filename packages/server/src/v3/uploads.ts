@@ -36,6 +36,7 @@ import {
   jcs,
   MAX_JSON_DEPTH,
   parseStrict,
+  PatternChecks,
   type SchemaValidator,
   v3,
 } from '@underlay/protocol'
@@ -728,7 +729,7 @@ registerJob('v3.uploadPrepare', async (job, ports) => {
     })
     return
   }
-  const checked = new Map<string, boolean>()
+  const checks = new PatternChecks()
   for (const [type, body] of reserved.schemas) {
     if (body === null) {
       if (Object.hasOwn(schemas, type)) delete schemas[type]
@@ -739,7 +740,7 @@ registerJob('v3.uploadPrepare', async (job, ports) => {
     const err =
       v3.checkKey(v3.SCHEMA_TYPE, type) ??
       checkSchemaFull(type, body) ??
-      (kept ? null : checkPatternSafety(type, body, checked))
+      (kept ? null : checkPatternSafety(type, body, checks))
     if (err) problems.push(err)
     else schemas[type] = body
   }
