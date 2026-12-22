@@ -26,10 +26,12 @@ https://www.underlay.org/:owner/:slug/records.txt                → records wit
 https://www.underlay.org/:owner/:slug/v/1.2.0/llms.txt           → the same two at a version
 https://www.underlay.org/:owner/:slug/v/1.2.0/records.txt
 
-These are pages, not API calls: use them when your fetch tool does not open /api/ URLs. Programs,
-and anything reading a large collection, should use the API below. robots.txt closes /api/ to
-crawlers and opens /api/collections to fetchers acting for a person (Claude-User, ChatGPT-User,
-Perplexity-User, MistralAI-User).
+These are pages, not API calls: use them when your fetch tool does not open /api/ URLs. Programs
+should use the API below. For all of a large collection (over 10,000 records), use records.ndjson
+(see "Bulk Read"), not a page at a time.
+
+robots.txt closes /api/ to crawlers and opens /api/collections to fetchers acting for a person
+(Claude-User, ChatGPT-User, Perplexity-User, MistralAI-User).
 
 ---
 

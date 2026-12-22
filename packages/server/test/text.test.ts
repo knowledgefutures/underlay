@@ -125,6 +125,21 @@ describe('a collection as plain text', () => {
     }
   })
 
+  it('sends readers of a large collection to the bulk routes', async () => {
+    const { h, c } = await setup([claim('a', 'One')])
+    // Its counts say it is large: enough to test the wording without the records.
+    await h.ports.db
+      .update(schema.versions)
+      .set({ publicRecordCount: 20_000, publicTypeCounts: { Claim: 20_000 } })
+      .where(eq(schema.versions.collectionId, c.id))
+    const { body } = await get(h, '/org/c/llms.txt')
+    expect(body).toContain('do not page through all of it')
+    expect(body).not.toContain('a page at a time')
+    expect(body).toContain('http://test/org/c/v/1.0.0/records/<type>/<id>')
+    expect(body).toContain('/versions/v1.0.0/records.ndjson')
+    expect((await get(h, '/org/c/records.txt')).body).toContain('This is a sample of a large set')
+  })
+
   it('names a record too long to show, and goes on past it', async () => {
     const { h } = await setup([claim('a', 'z'.repeat(80_000)), claim('b', 'short')])
     const recs = recordsIn((await get(h, '/org/c/records.txt')).body)

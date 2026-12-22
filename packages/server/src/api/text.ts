@@ -25,6 +25,8 @@ const RECORDS_LIMIT = 100
 const RECORDS_CHARS = 60_000
 /** A collection's page carries its records too when they all fit in this. */
 const INLINE_CHARS = 40_000
+/** Past this many records, paging is for a look: readers are sent to the bulk routes. */
+const LARGE = 10_000
 const README_CHARS = 40_000
 const TYPES_CHARS = 30_000
 const DESCRIPTION_CHARS = 300
@@ -270,17 +272,36 @@ async function collectionText(c: Context<AppEnv>, api: Api): Promise<Response> {
   out.push('## Reading the records', '')
   if (inline.length)
     out.push('All of this version\'s records are at the end of this page, under "All records".', '')
+  const json = [
+    `- All records, streamed as NDJSON: ${u.api}/versions/${v.semver}/records.ndjson (\`?type=\` for one type)`,
+    `- All records, as gzip: ${u.api}/versions/${v.semver}/records.ndjson.gz`,
+    `- A page of records: ${u.api}/versions/${v.semver}/records`,
+    `- Schemas in full: ${u.api}/versions/${v.semver}`,
+  ]
+  const noKey = col.public ? ' (no key needed)' : ''
   if (v.recordCount === 0) out.push('This version has no records.', '')
+  else if (v.recordCount > LARGE)
+    out.push(
+      `This is a large collection: do not page through all of it. Choose by what you need.`,
+      '',
+      `To see what it holds, read the first page of a type, linked under Types below. For a sample across types: ${u.records()}`,
+      '',
+      `To read a record whose type and id you know: ${u.at}/records/<type>/<id> (percent-encode both)`,
+      '',
+      `To read all of it, use a program and the API${noKey}, or the Underlay CLI (${origin}/docs/cli):`,
+      '',
+      ...json,
+      '',
+      'Records can be filtered by type only. To find records by what they contain, download the type and search it there.',
+      '',
+    )
   else
     out.push(
       `As plain text, with full values, a page at a time: ${u.records()}`,
       '',
-      'Each page ends with the URL of the next. The same data as JSON, for programs' +
-        `${col.public ? ' (no key needed)' : ''}:`,
+      `Each page ends with the URL of the next. The same data as JSON, for programs${noKey}:`,
       '',
-      `- A page of records: ${u.api}/versions/${v.semver}/records`,
-      `- All records, streamed as NDJSON: ${u.api}/versions/${v.semver}/records.ndjson`,
-      `- Schemas in full: ${u.api}/versions/${v.semver}`,
+      ...json,
       '',
       'If your fetch tool refuses the /api/ URLs, use the plain-text ones. They hold the same records.',
       '',
@@ -381,6 +402,12 @@ async function recordsText(c: Context<AppEnv>, api: Api): Promise<Response> {
   out.push(
     `${plural(lines.length, 'record')} on this page, of ${n(pagination.total)}. ${LINE_NOTE}`,
     '',
+    ...((type ? (v.typeCounts[type] ?? 0) : v.recordCount) > LARGE
+      ? [
+          `This is a sample of a large set: do not page through all of it. For one record or all of them, see ${u.at}/llms.txt`,
+          '',
+        ]
+      : []),
     ...lines,
     '',
     next ? `Next page: ${u.records({ type, cursor: next })}` : 'End of records.',
