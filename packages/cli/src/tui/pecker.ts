@@ -5,6 +5,7 @@
  * always did, and it is gone when the work is done.
  */
 import type { Env } from '../core/env.js'
+import { plain } from '../core/plain.js'
 import type { FileProgress } from '../core/sync.js'
 import { birdAnsi, BIRD, type Depth, depthOf, mascotOn, PECK, visibleWidth } from './bird.js'
 
@@ -49,7 +50,7 @@ export class Pecker {
   /** A line the command prints: above the bird, which is drawn again under it. */
   readonly log = (line = '') => {
     this.erase()
-    this.out.write(line + '\n')
+    this.out.write(plain(line) + '\n')
     this.draw()
   }
 

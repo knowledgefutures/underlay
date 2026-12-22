@@ -57,6 +57,7 @@ import {
   saveImport,
 } from '../core/importers.js'
 import { nameFromFile, nameProblem, typeFromName } from '../core/names.js'
+import { plain } from '../core/plain.js'
 import { Remote } from '../core/remote.js'
 import {
   inputPath,
@@ -359,7 +360,8 @@ export function App({
   const helpAt = useRef({ top: 0, max: 0 })
   const [runsCursor, setRunsCursor] = useState(0)
   const [prompt, setPrompt] = useState<Prompt | null>(null)
-  const [status, setStatus] = useState('')
+  const [said, setStatus] = useState('')
+  const status = plain(said)
   const reloadSoon = useRef<NodeJS.Timeout | null>(null)
   const tick = useRef(0)
 
