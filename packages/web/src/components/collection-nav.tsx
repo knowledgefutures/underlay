@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 
 import StarButton from '~/components/StarButton'
 import { Badge } from '~/components/ui'
-import { bareSemver } from '~/lib/format'
+import { bareSemver, textHref } from '~/lib/format'
 import { TokenLink, useShareToken, withToken } from '~/lib/share-token'
 import { useDismissable } from '~/lib/use-dismissable'
 
@@ -110,6 +110,9 @@ function VersionPicker({
  *   the version picker on its right edge scoping the version-aware tabs
  *   (Overview, Records, Schemas, Assets). Versions is the full history.
  *   On a phone the tabs scroll sideways under the picker's own row.
+ * - Under them, a line for AI agents: the page as plain text (server's api/text.ts). It
+ *   comes before the page's content because an agent takes the first way in it reads, and
+ *   the records tables cut long values short.
  */
 export function CollectionNav({
   owner,
@@ -170,6 +173,15 @@ export function CollectionNav({
     }
   }
 
+  const pinned = isLatest ? undefined : version
+  const type = searchParams.get('type')
+  // A single record's page is under Records too, and shows its values whole.
+  const { id: recordId } = useParams()
+  const isTable = active === 'records' && !recordId
+  const agentHref = isTable
+    ? `${textHref(owner, collection, pinned, 'records.txt')}${type ? `?type=${encodeURIComponent(type)}` : ''}`
+    : textHref(owner, collection, pinned)
+
   return (
     <>
       <div className="mb-2 flex items-start justify-between gap-3">
@@ -215,7 +227,9 @@ export function CollectionNav({
           )}
         </div>
       </div>
-      <div className="border-rule mb-6 flex flex-wrap items-center gap-x-3 border-b">
+      <div
+        className={`border-rule flex flex-wrap items-center gap-x-3 border-b ${version ? 'mb-2' : 'mb-6'}`}
+      >
         {/* Only the tabs scroll. The picker sits outside the scroll container:
             an overflow value other than visible clips absolutely-positioned
             descendants, which would cut off its dropdown. */}
@@ -278,6 +292,16 @@ export function CollectionNav({
           </div>
         )}
       </div>
+      {version && (
+        <p className="text-ink-muted mb-4 text-xs">
+          AI agents:{' '}
+          <TokenLink to={agentHref} className="text-link hover:underline" reloadDocument>
+            {isTable
+              ? 'read these records as plain text, with full values'
+              : 'read this collection as plain text, with full records'}
+          </TokenLink>
+        </p>
+      )}
     </>
   )
 }

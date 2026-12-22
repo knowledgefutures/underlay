@@ -302,18 +302,19 @@ try {
       has: [
         'title="Guide for AI agents" href="/llms.txt"',
         'for AI agents" href="/org/authors/llms.txt"',
-        'This collection as plain text',
+        'read this collection as plain text, with full records',
       ],
     },
     {
-      path: '/org/authors/v/1.0.0/records',
+      path: '/org/authors/v/1.0.0/records?type=Author',
       status: 200,
       has: [
+        'read these records as plain text, with full values',
         'for AI agents" href="/org/authors/v/1.0.0/llms.txt"',
-        'href="/org/authors/v/1.0.0/records.txt?type=Author"',
+        'href="/org/authors/records.txt?type=Author"',
       ],
     },
-    { path: '/explore', status: 200, lacks: ['This collection as plain text'] },
+    { path: '/explore', status: 200, lacks: ['as plain text, with full'] },
     {
       path: '/org/authors/llms.txt',
       status: 200,
