@@ -62,3 +62,15 @@ describe('changes made with a session', () => {
     expect(res.status).toBe(202)
   })
 })
+
+describe('placements', () => {
+  it('are for members, not for a key made for one collection', async () => {
+    const { h, call } = await setup()
+    const user = await h.member()
+    const c = await h.collection('c')
+    const path = '/api/collections/org/c/placements'
+    expect((await call(path, { user })).status).toBe(200)
+    expect((await call(path, { user, key: 'read' })).status).toBe(200)
+    expect((await call(path, { user, key: `scoped-write:${c.id}` })).status).toBe(403)
+  })
+})
