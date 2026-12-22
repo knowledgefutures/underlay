@@ -68,6 +68,16 @@ describe('a collection’s id from its server', () => {
     const store = openColl(m.ctx(), newCollection(m.ctx(), 'mine')).store
     expect(() => store.statePath('../../project/package')).toThrow(/Bad collection id/)
   })
+  it('is not one of a collection already here', async () => {
+    const m = machine()
+    const mine = newCollection(m.ctx(), 'mine')
+    m.env.fetch = async () =>
+      Response.json({ id: mine.id.toUpperCase(), name: 'data', public: true, description: null })
+    await expect(addCollection(m.ctx(), 'other.example/org/data')).rejects.toThrow(
+      /is the collection you have as/,
+    )
+    expect(m.ul.collections()).toHaveLength(1)
+  })
 })
 
 describe('text in the terminal', () => {
