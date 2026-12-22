@@ -85,6 +85,7 @@ export async function addCollection(
     throw new CliError(`${keyOf(ref)} is here already (underlay pull)`)
   const remote = Remote.open(ctx.env, ctx.settings, ref.authority, ctx.say)
   const info = await remote.collection(ref.org, ref.name)
+  v3.checkCollectionId(info.id)
   // Nothing is written for a collection that can't be followed (a v2 one).
   await remote.checkSyncable(ref.org, ref.name)
   const keep = opts.keep ?? ruleFor(ctx.settings, keyOf(ref)).keep ?? 'all'
