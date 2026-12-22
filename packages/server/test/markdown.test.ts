@@ -13,6 +13,47 @@ describe('renderMarkdown', () => {
     expect(renderMarkdown(source)).not.toMatch(/<(img|svg|code|kbd|pre)\b/)
   })
 
+  it.each([
+    ['*a ', 200_000],
+    ['_a ', 200_000],
+    ['~~a ', 200_000],
+    ['[a](', 200_000],
+    ['> ', 20_000],
+    ['* - ', 20_000],
+    [')', 200_000],
+    ['~', 200_000],
+    ['- a\n', 200_000],
+    ['a|b\n-|-\n', 200_000],
+    ['a\n', 20_000],
+  ])('renders %j repeated in good time', (part, length) => {
+    for (const start of ['', '- ', 'a\n', 'www.a']) {
+      const source = start + part.repeat(length / part.length)
+      const before = performance.now()
+      expect(renderMarkdown(source).length).toBeGreaterThan(0)
+      expect(performance.now() - before).toBeLessThan(3_000)
+    }
+  })
+
+  it('renders a link with a long gap in good time', () => {
+    const before = performance.now()
+    renderMarkdown(`[a](${' '.repeat(3_000)}x`)
+    expect(performance.now() - before).toBeLessThan(3_000)
+    expect(renderMarkdown(`[a](/b)${' '.repeat(100)}x`)).toContain('<a href="/b"')
+  })
+
+  it('shows a source it will not parse as plain text', () => {
+    const source = '**a <b> '.repeat(5_000)
+    expect(renderMarkdown(source)).toBe(
+      `<pre>${source.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>`,
+    )
+  })
+
+  it('renders a long README', () => {
+    const section =
+      '## Title\n\nSome *text* with a [link](/a), `code`, and **more**.\n\n- one\n- two\n\n'
+    expect(renderMarkdown(section.repeat(1_500))).toMatch(/^<h2>Title<\/h2>/)
+  })
+
   it('keeps Markdown and entities', () => {
     expect(renderMarkdown('**b** `a<b` &copy; x & y [l](/p?a=1&b=2)')).toBe(
       '<p><strong>b</strong> <code>a&lt;b</code> &copy; x &amp; y ' +
