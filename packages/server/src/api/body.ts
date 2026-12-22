@@ -11,6 +11,17 @@ import { jsonError } from './access.js'
 
 export class BodyTooLarge extends Error {}
 
+/** Multipart framing around a file. */
+export const MULTIPART_OVERHEAD = 64 * 1024
+
+/** The most `c.req.json()` reads: a route that takes more names its own limit with `readJson`. */
+export const MAX_JSON_BYTES = 1024 * 1024
+
+/** Give `c.req.json()` a limit, so every route that calls it has one. */
+export function limitJson(c: Context<AppEnv>): void {
+  c.req.json = async () => JSON.parse(await readText(c, MAX_JSON_BYTES))
+}
+
 /** Read a request body, refusing more than `max` bytes without buffering them. */
 export async function readBytes(c: Context<AppEnv>, max: number): Promise<Uint8Array<ArrayBuffer>> {
   const declared = Number(c.req.header('content-length') ?? NaN)
