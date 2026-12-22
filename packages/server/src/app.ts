@@ -18,6 +18,7 @@ import { commitRoutes } from './api/commits.js'
 import { exportRoutes } from './api/export.js'
 import { fileRoutes } from './api/files.js'
 import { imageRoutes } from './api/images.js'
+import { kfWebhookRoutes } from './api/kf-webhooks.js'
 import { linkRoutes } from './api/links.js'
 import { locationRoutes } from './api/locations.js'
 import { manageRoutes } from './api/manage.js'
@@ -424,6 +425,7 @@ export function createApp(setup: Setup) {
   app.route('/', accountRoutes())
   app.route('/', orgMemberRoutes())
   app.route('/', adminRoutes())
+  app.route('/', kfWebhookRoutes())
   app.route('/', cleanupRoutes())
   app.route('/', statsRoutes())
   app.route('/', collectionRoutes())
