@@ -12,7 +12,7 @@
 import { apiKey } from '@better-auth/api-key'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { APIError } from 'better-auth/api'
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
 import { genericOAuth } from 'better-auth/plugins'
 import { organization } from 'better-auth/plugins/organization'
 import { and, eq, ne } from 'drizzle-orm'
@@ -20,6 +20,7 @@ import { and, eq, ne } from 'drizzle-orm'
 import type { Principal } from '../api/access.js'
 import type { Authenticate } from '../app.js'
 import * as schema from '../db/schema.js'
+import { freeAddress } from '../lib/addresses.js'
 import { applyPendingMembers } from '../lib/pending-members.js'
 import { validateOrgSlug } from '../lib/slug.js'
 import type { Db, Ports } from '../ports.js'
@@ -56,6 +57,17 @@ function assertValidSlug(slug: unknown) {
   if (err) throw new APIError('BAD_REQUEST', { message: err })
 }
 
+/** A key's limits, when given, are ids. */
+function assertKeyLimits(metadata: unknown) {
+  const m = (metadata ?? {}) as { collectionIds?: unknown; organizationId?: unknown }
+  const isId = (v: unknown) => typeof v === 'string' && v !== ''
+  const ids = m.collectionIds
+  if (ids != null && !(Array.isArray(ids) && ids.length > 0 && ids.every(isId)))
+    throw new APIError('BAD_REQUEST', { message: 'collectionIds must be a list of collection ids' })
+  if (m.organizationId != null && !isId(m.organizationId))
+    throw new APIError('BAD_REQUEST', { message: 'organizationId must be an organization id' })
+}
+
 export function createAuth(
   db: Db,
   cfg: AuthConfig,
@@ -76,6 +88,16 @@ export function createAuth(
     // The session and user ride in a signed cookie for five minutes, so a signed-in
     // request skips the session lookup; a revoked session lasts that long here.
     session: { cookieCache: { enabled: true, maxAge: 5 * 60 } },
+    hooks: {
+      // Making or changing a key reads the session from the database, not its cookie.
+      before: createAuthMiddleware(async (ctx) => {
+        if (!ctx.request || ctx.request.method === 'GET' || !ctx.path.startsWith('/api-key/'))
+          return
+        const session = await getSessionFromCtx({ ...ctx, query: { disableCookieCache: true } })
+        if (!session) throw new APIError('UNAUTHORIZED', { message: 'Unauthorized' })
+        assertKeyLimits(ctx.body?.metadata)
+      }),
+    },
     plugins: [
       genericOAuth({
         config: [
@@ -91,11 +113,15 @@ export function createAuth(
             // KF Auth is where name, email and picture change: take them at every
             // sign-in, or an invitation to someone's new address never matches.
             overrideUserInfo: true,
-            mapProfileToUser: (profile) => ({
-              name: profile.name ?? profile.email?.split('@')[0] ?? 'User',
-              email: profile.email,
-              image: profile.picture ?? null,
-            }),
+            mapProfileToUser: async (profile) => {
+              if (profile.email)
+                await freeAddress(db, kf, profile.email, String(profile.sub ?? profile.id))
+              return {
+                name: profile.name ?? profile.email?.split('@')[0] ?? 'User',
+                email: profile.email,
+                image: profile.picture ?? null,
+              }
+            },
           },
         ],
       }),
@@ -181,6 +207,22 @@ export function createAuth(
       },
       account: {
         create: {
+          // An account here has one KF user: only one with none yet (from v1) is linked.
+          before: async (account) => {
+            const [other] = await db
+              .select({ id: schema.account.id })
+              .from(schema.account)
+              .where(
+                and(
+                  eq(schema.account.userId, account.userId),
+                  eq(schema.account.providerId, account.providerId),
+                  ne(schema.account.accountId, account.accountId),
+                ),
+              )
+              .limit(1)
+            if (other)
+              throw new APIError('CONFLICT', { message: 'Linked to another KF Auth account' })
+          },
           after: async (account) => {
             // One account per provider per user (v1).
             await db
@@ -208,7 +250,7 @@ export function createAuth(
                 .from(schema.user)
                 .where(eq(schema.user.id, session.userId))
                 .limit(1)
-              if (u?.email) await applyPendingMembers(db, session.userId, u.email)
+              if (u?.email) await applyPendingMembers(db, kf, session.userId, u.email)
             } catch (err) {
               console.error('[pending-members]', err)
             }
@@ -246,7 +288,7 @@ const b64url = (bytes: Uint8Array) =>
     .replace(/=+$/, '')
 
 /** better-auth stores JSON columns as strings, older rows twice over. */
-function jsonColumn<T>(v: unknown): T | null {
+export function jsonColumn<T>(v: unknown): T | null {
   let out = v
   for (let i = 0; i < 2 && typeof out === 'string'; i++) {
     try {

@@ -85,6 +85,8 @@ export interface Kf {
    * read, the role read in the last 30 s.
    */
   role(userId: string): Promise<string | null>
+  /** A KF user's address now; null when there is no such user, undefined when KF Auth can't say. */
+  address(kfUserId: string): Promise<{ email: string; verified: boolean } | null | undefined>
   /** KF orgs the user belongs to; [] without a client secret. */
   orgs(userId: string): Promise<KfOrg[]>
   /** Whether the user belongs to KF org `kfOrgId`. */
@@ -92,12 +94,21 @@ export interface Kf {
   /**
    * Whether `token` (a request's `KF-Console-Token`) is the console calling
    * `method registeredUrl` on this app. The registered URL, not the one the
-   * request arrived at, which a proxy may have rewritten.
+   * request arrived at, which a proxy may have rewritten. With `body`, it signs those bytes.
    */
-  isConsoleCall(token: string | undefined, method: string, registeredUrl: string): Promise<boolean>
+  isConsoleCall(
+    token: string | undefined,
+    method: string,
+    registeredUrl: string,
+    body?: Uint8Array<ArrayBuffer>,
+  ): Promise<boolean>
   /** Have KF Auth email someone a sign-in link (KfInvite). Absent where KF isn't wired. */
   invite?(invite: KfInvite): Promise<KfInviteResult>
 }
+
+/** base64url SHA-256, as a console token names a body. */
+const sha256 = async (bytes: Uint8Array<ArrayBuffer>) =>
+  Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('base64url')
 
 const PROFILE_TTL_MS = 30_000
 /** How long a profile is shown while a fresh one is fetched. */
@@ -276,19 +287,6 @@ export function createKf(
     return Array.isArray(data) ? data : (data?.orgs ?? [])
   }
 
-  /** A KF user id by exact email: the search also matches names and hides emails. */
-  async function kfUserByEmail(email: string): Promise<string | null> {
-    const found = await internal<{ users?: { id: string }[] }>(
-      `/users/search?q=${encodeURIComponent(email)}`,
-    )
-    const wanted = email.trim().toLowerCase()
-    for (const u of found?.users ?? []) {
-      const full = await internal<{ email?: string }>(`/users/${u.id}`)
-      if (full?.email?.trim().toLowerCase() === wanted) return u.id
-    }
-    return null
-  }
-
   /** Fetch a profile and remember it here and in the shared cache; once per user at a time. */
   function loadProfile(userId: string, ctx?: ProfileContext): Promise<KfProfile | null> {
     let flight = loading.get(userId)
@@ -336,6 +334,22 @@ export function createKf(
       const hit = profiles.get(userId)
       return hit && Date.now() - hit.at < PROFILE_TTL_MS ? hit.profile.role : null
     },
+    async address(kfUserId) {
+      if (!cfg.clientSecret) return undefined
+      try {
+        const res = await call(
+          `${cfg.internalUrl}/api/internal/users/${encodeURIComponent(kfUserId)}`,
+          { headers: { authorization: basic } },
+        )
+        if (res.status === 404) return null
+        if (!res.ok) return undefined
+        const u = (await res.json()) as { email?: unknown; emailVerified?: unknown }
+        if (typeof u.email !== 'string' || !u.email) return undefined
+        return { email: u.email, verified: u.emailVerified === true }
+      } catch {
+        return undefined
+      }
+    },
     async orgs(userId) {
       if (!cfg.clientSecret) return []
       const [acct] = await db
@@ -344,17 +358,7 @@ export function createKf(
         .where(and(eq(schema.account.userId, userId), eq(schema.account.providerId, 'kf-auth')))
         .limit(1)
       if (!acct) return []
-      let orgs = await orgsOf(acct.accountId)
-      if (orgs.length === 0) {
-        const [u] = await db
-          .select({ email: schema.user.email })
-          .from(schema.user)
-          .where(eq(schema.user.id, userId))
-          .limit(1)
-        const kfUserId = u?.email ? await kfUserByEmail(u.email) : null
-        if (kfUserId) orgs = await orgsOf(kfUserId)
-      }
-      return orgs
+      return orgsOf(acct.accountId)
     },
     async entitled(userId, kfOrgId) {
       return (await kf.orgs(userId)).some((o) => o.id === kfOrgId)
@@ -381,7 +385,7 @@ export function createKf(
         return { ok: false, status: 0, error: err instanceof Error ? err.message : String(err) }
       }
     },
-    async isConsoleCall(token, method, registeredUrl) {
+    async isConsoleCall(token, method, registeredUrl, body) {
       if (!token) return false
       try {
         const { payload } = await jwtVerify(token, consoleKeys, {
@@ -393,6 +397,7 @@ export function createKf(
           maxTokenAge: CONSOLE_TOKEN_MAX_AGE_S,
           clockTolerance: CLOCK_SKEW_S,
         })
+        if (body && payload.body_sha256 !== (await sha256(body))) return false
         const url = new URL(registeredUrl)
         return payload.htm === method && payload.htu === `${url.origin}${url.pathname}`
       } catch (err) {

@@ -21,8 +21,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type FakeS3, startFakeS3 } from '../../protocol/test/stores/fake-s3.js'
 import * as schema from '../src/db/schema.js'
 import { PRIVATE_COLLECTION_ERROR } from '../src/locations/mirror-v3.js'
-import { mirrorConfig } from '../src/locations/mirror.js'
-import { cleanup, type Harness, harness } from './harness.js'
+import { mirrorConfig, OTHER_OWNER_ERROR, queueMirrors } from '../src/locations/mirror.js'
+import { cleanup, type Harness, harness, outboundCalls } from './harness.js'
 import { attach, describeNotOnV3, onV3 } from './layouts.js'
 
 const fakes: FakeS3[] = []
@@ -827,5 +827,98 @@ describe.skipIf(!onV3)('bucket mirrors of v3 collections', () => {
       lastError: PRIVATE_COLLECTION_ERROR,
     })
     expect(f.requests.filter((r) => r.method === 'PUT').length).toBe(before)
+  })
+})
+
+describe('mirrors and webhooks of a transferred collection', () => {
+  async function transferred(where: 'collection' | 'default') {
+    const h = await harness()
+    const user = await h.member()
+    const c = await h.collection('books')
+    await h.ports.db.insert(schema.organization).values({ id: 'org2', name: 'Two', slug: 'two' })
+    await h.ports.db
+      .insert(schema.member)
+      .values({ organizationId: 'org2', userId: user, role: 'owner' })
+    const [f, g] = [await fake(), await fake()]
+    const mirror = async (org: string, fakeS3: FakeS3, on: 'collection' | 'default') => {
+      const added = await h.request(`/api/orgs/${org}/locations`, {
+        method: 'POST',
+        user,
+        json: {
+          name: 'm',
+          endpoint: fakeS3.url,
+          bucket: 'bucket',
+          prefix: 'm',
+          accessKeyId: 'AKID',
+          secretAccessKey: 'secret',
+        },
+      })
+      const { location } = (await added.json()) as { location: { id: string } }
+      const path =
+        on === 'default' ? `/api/orgs/${org}/placements` : '/api/collections/org/books/placements'
+      const res = await h.request(path, {
+        method: 'POST',
+        user,
+        json: { locationId: location.id, sets: 'public+private' },
+      })
+      expect(res.status).toBe(201)
+      return location.id
+    }
+    const old = await mirror('org', f, where)
+    await mirror('two', g, 'default')
+    await h.request('/api/collections/org/books/webhooks', {
+      method: 'POST',
+      user,
+      json: { url: 'https://hooks.example.org/u' },
+    })
+    await push(h, user, '/api/collections/org/books', { schemas: { Book } }, [book('a', 'A')])
+    await h.drain()
+    const copied = f.objects.size
+    expect(copied).toBeGreaterThan(1)
+    const res = await h.request('/api/collections/org/books/transfer', {
+      method: 'POST',
+      user,
+      json: { targetOrgSlug: 'two' },
+    })
+    expect(res.status).toBe(200)
+    await h.drain()
+    return { h, user, c, f, g, old, copied, path: '/api/collections/two/books' }
+  }
+
+  it.each(['collection', 'default'] as const)(
+    "moves from the old owner's storage to the new owner's (%s)",
+    async (where) => {
+      const { h, user, f, g, copied, path } = await transferred(where)
+      outboundCalls.length = 0
+      await push(h, user, path, {}, [book('b', 'B')])
+      await h.drain()
+      expect(f.objects.size).toBe(copied)
+      expect(g.objects.size).toBeGreaterThan(copied)
+      const mirrors = (await placements(h, user, path)).placements.filter(
+        (p) => p.role === 'mirror',
+      )
+      expect(mirrors).toEqual([expect.objectContaining({ state: 'active', lag: 0 })])
+      // The webhook stays, off, for the new owner to turn on.
+      expect(outboundCalls).toEqual([])
+      const hooks = (await (await h.request(`${path}/webhooks`, { user })).json()) as {
+        webhooks: { enabled: boolean }[]
+      }
+      expect(hooks.webhooks).toEqual([expect.objectContaining({ enabled: false })])
+    },
+  )
+
+  it('copies nothing to a mirror left from an earlier owner', async () => {
+    const { h, user, c, f, old, copied, path } = await transferred('collection')
+    await h.ports.db
+      .insert(schema.placements)
+      .values({ collectionId: c.id, locationId: old, role: 'mirror', sets: 'public+private' })
+    await queueMirrors(h.ports, c.id)
+    await push(h, user, path, {}, [book('b', 'B')])
+    await h.drain()
+    expect(f.objects.size).toBe(copied)
+    const mirrors = (await placements(h, user, path)).placements
+    expect(mirrors).toContainEqual(
+      expect.objectContaining({ state: 'error', lastError: OTHER_OWNER_ERROR }),
+    )
   })
 })

@@ -21,7 +21,8 @@
  *   POST    /api/admin/v3/conversions/revert     stewards: {collection} puts a flipped one back on v2
  *   POST    /api/admin/usage/rebuild             stewards: {day} recomputes them from the usage log
  *
- * A steward is a KF Auth user whose role is 'admin', read fresh on each check.
+ * A steward is a KF Auth user whose role is 'admin', read fresh on each check. They act
+ * signed in or with an admin key.
  */
 import { and, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
@@ -34,25 +35,16 @@ import { forgetDenylist } from '../lib/limits.js'
 import { requestConversion, revertToV2 } from '../v3/convert.js'
 import { commitsOf } from '../v3/queue.js'
 import { keepRewriteOutcome, queueRewrites, rewriteOutcomes } from '../v3/rewrite.js'
-import { jsonError } from './access.js'
+import { inPerson, jsonError } from './access.js'
 
-/** The signed-in person (session or unscoped key), as v1's requireAuth + requireUnscopedKey. */
-function person(c: Context<AppEnv>, write: boolean): string | null {
-  const p = c.var.principal
-  if (!p || p.collectionIds || p.orgId || p.onlyOrgId) return null
-  if (write && p.scope === 'read') return null
-  return p.userId
-}
-
-async function isSteward(c: Context<AppEnv>, userId: string | null): Promise<boolean> {
-  return !!userId && (await c.var.kf?.role(userId)) === 'admin'
-}
-
-/** 401/403 unless the caller is a steward (with a write key, for a change); null when they are. */
+/**
+ * 401/403 unless the caller is a steward, signed in or with their own unscoped admin key
+ * (access.ts inPerson); null when they are.
+ */
 export async function stewardOnly(c: Context<AppEnv>): Promise<Response | null> {
-  const userId = person(c, c.req.method !== 'GET' && c.req.method !== 'HEAD')
-  if (!userId) return jsonError(c, 401, 'Unauthorized')
-  return (await isSteward(c, userId)) ? null : jsonError(c, 403, 'Forbidden')
+  const p = c.var.principal
+  if (!inPerson(p)) return jsonError(c, 401, 'Unauthorized')
+  return (await c.var.kf?.role(p.userId)) === 'admin' ? null : jsonError(c, 403, 'Forbidden')
 }
 
 const isStrings = (v: unknown): v is string[] =>

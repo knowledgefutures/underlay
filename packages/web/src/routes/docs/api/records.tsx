@@ -306,11 +306,11 @@ export default function DocsApiRecords() {
 
       <div className="endpoint">
         <h2 id="delete-api-schemas-id-labels-label">DELETE /api/schemas/:id/labels/:label</h2>
-        <p className="scope">Auth: Underlay stewards only (session, or a write or admin key)</p>
+        <p className="scope">Auth: Underlay stewards only (session, or an admin key)</p>
         <p>
           Remove a label from a schema. A label is shared by every collection that uses the schema,
           so only Underlay&rsquo;s stewards (Knowledge Futures administrators) can remove one,
-          signed in or with a personal write or admin key. Anyone else is <code>403</code>; a read
+          signed in or with a personal admin key. Anyone else is <code>403</code>; a read or write
           key, or a key confined to collections or held by an organization, is <code>401</code>.
           Returns <code>{'{"ok": true}'}</code>, also when the schema didn&rsquo;t have the label.
         </p>

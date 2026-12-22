@@ -311,6 +311,7 @@ describe('collection management', () => {
         call(path, { method, user: owner, key, ...(json !== undefined ? { json } : {}) })
       for (const res of [
         await as('PATCH', base, { public: true }),
+        await as('PATCH', base, { slug: 'moved' }),
         await as('DELETE', base),
         await as('POST', `${base}/transfer`, { targetOrgSlug: 'org' }),
       ]) {
@@ -323,8 +324,8 @@ describe('collection management', () => {
         403,
       )
       expect((await as('POST', `${base}/placements`, { locationId: 'x' })).status).toBe(403)
-      // Name, slug and metadata are a writer's.
-      expect((await as('PATCH', base, { name: 'Renamed' })).status).toBe(200)
+      // Name and metadata are a writer's, with the slug it has.
+      expect((await as('PATCH', base, { name: 'Renamed', slug: 'c' })).status).toBe(200)
       expect((await as('POST', `${base}/metadata`, { description: 'd' })).status).toBe(422)
     }
     const [row] = await h.ports.db
@@ -332,6 +333,16 @@ describe('collection management', () => {
       .from(schema.collections)
       .where(eq(schema.collections.id, c.id))
     expect(row).toMatchObject({ public: false, name: 'Renamed', deletedAt: null })
+    // A member's or a write key's slug change is refused too.
+    const member = { user: await h.member('u2') }
+    await h.ports.db
+      .update(schema.member)
+      .set({ role: 'member' })
+      .where(eq(schema.member.userId, 'u2'))
+    for (const as of [member, { user: owner, key: 'write' }])
+      expect((await call(base, { method: 'PATCH', ...as, json: { slug: 'moved' } })).status).toBe(
+        403,
+      )
     // The owner's session still manages it.
     expect(
       (await call(base, { method: 'PATCH', user: owner, json: { public: true } })).status,

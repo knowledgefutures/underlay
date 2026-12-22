@@ -91,11 +91,11 @@ export default function DocsApi() {
       <p>
         A key never does more than its holder&rsquo;s role allows, and <code>read</code> and{' '}
         <code>write</code> keys act as a plain member even when the holder is an owner. Owner and
-        admin actions on a collection (deleting it, changing whether it is public, transferring it,
-        managing its webhooks and ARK settings) need a signed-in session or an <code>admin</code>{' '}
-        key held by an owner or admin of the owning organization. Changing or deleting an
-        organization (its owners only), setting its NAAN, and deleting your account also need a
-        session or an <code>admin</code> key.
+        admin actions on a collection (deleting it, changing its slug or whether it is public,
+        transferring it, managing its webhooks and ARK settings) need a signed-in session or an{' '}
+        <code>admin</code> key held by an owner or admin of the owning organization. Changing or
+        deleting an organization (its owners only), setting its NAAN, and deleting your account also
+        need a session or an <code>admin</code> key.
       </p>
       <p>
         A key made in your account settings works in every organization you belong to. A key made on
@@ -109,8 +109,8 @@ export default function DocsApi() {
         them: it is rejected with <code>403</code> on account and organization endpoints, cannot
         enumerate other collections, and is treated as anonymous outside its scope. Within its
         collections it acts as a member, whatever its scope: a write key may push and upload, but
-        changing visibility, deleting, transferring, and managing webhooks or ARK settings get{' '}
-        <code>403</code>.
+        changing its slug or visibility, deleting, transferring, and managing webhooks or ARK
+        settings get <code>403</code>.
       </p>
       <p>
         An <strong>agent link</strong>, created from a collection&rsquo;s Share panel, is{' '}

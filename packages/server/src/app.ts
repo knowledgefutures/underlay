@@ -18,6 +18,7 @@ import { commitRoutes } from './api/commits.js'
 import { exportRoutes } from './api/export.js'
 import { fileRoutes } from './api/files.js'
 import { imageRoutes } from './api/images.js'
+import { KF_WEBHOOK_PATH, kfWebhookRoutes } from './api/kf-webhooks.js'
 import { linkRoutes } from './api/links.js'
 import { locationRoutes } from './api/locations.js'
 import { manageRoutes } from './api/manage.js'
@@ -375,10 +376,11 @@ export function createApp(setup: Setup) {
 
   // Request budgets (lib/limits.ts): API calls, pages and ARK alike. The page
   // renderer's in-process API calls are part of the page view that made them,
-  // so they don't count again.
+  // so they don't count again. KF Auth's events don't count: it sends each one once.
   app.use('*', async (c, next) => {
     const limiter = c.var.ports.rateLimit
     if (!limiter || inProcess.has(c.req.raw) || c.req.method === 'OPTIONS') return next()
+    if (c.req.method === 'POST' && c.req.path === KF_WEBHOOK_PATH) return next()
     const p = c.var.principal
     const cost = requestCost(c.req.path)
     const kind = c.req.path.startsWith('/api/') ? 'anon' : 'page'
@@ -458,6 +460,7 @@ export function createApp(setup: Setup) {
   app.route('/', accountRoutes())
   app.route('/', orgMemberRoutes())
   app.route('/', adminRoutes())
+  app.route('/', kfWebhookRoutes())
   app.route('/', cleanupRoutes())
   app.route('/', statsRoutes())
   app.route('/', collectionRoutes())

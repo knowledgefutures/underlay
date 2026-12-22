@@ -19,7 +19,7 @@ describe('KF Auth client', () => {
     await db.insert(schema.user).values({ id: 'u1', name: 'Ada', email: 'ada@example.org' })
     await db.insert(schema.account).values({
       id: 'a1',
-      accountId: 'kf-user-old',
+      accountId: 'kf-user-1',
       providerId: 'kf-auth',
       userId: 'u1',
       accessToken: 'stale',
@@ -41,13 +41,7 @@ describe('KF Auth client', () => {
           ? json({ name: 'Ada L', 'https://knowledgefutures.org/role': 'admin' })
           : json({}, 401)
       }
-      // The stored KF id finds no orgs; the email search finds the right user.
-      if (url.endsWith('/internal/users/kf-user-old/orgs')) return json({ orgs: [] })
-      if (url.includes('/internal/users/search'))
-        return json({ users: [{ id: 'x' }, { id: 'k2' }] })
-      if (url.endsWith('/internal/users/x')) return json({ email: 'someone@else.org' })
-      if (url.endsWith('/internal/users/k2')) return json({ email: 'ADA@example.org' })
-      if (url.endsWith('/internal/users/k2/orgs')) {
+      if (url.endsWith('/internal/users/kf-user-1/orgs')) {
         return json([
           { id: 'kf-shared', name: 'S', slug: 's', role: 'member' },
           { id: 'kf-own', name: 'A', slug: 'a', role: 'owner' },
