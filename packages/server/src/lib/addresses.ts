@@ -43,7 +43,7 @@ export async function refreshAddress(
   const now = row && (await kf?.address(row.kfId))
   if (!now) return 'unknown'
   const email = normalizeEmail(now.email)
-  if (email === normalizeEmail(row.email)) return 'current'
+  if (email === normalizeEmail(row.email)) return now.verified ? 'current' : 'unknown'
   try {
     await db
       .update(schema.user)
@@ -55,7 +55,7 @@ export async function refreshAddress(
   return 'moved'
 }
 
-/** The account here that holds an address, `confirmed` when KF Auth says it does. */
+/** The account here that holds an address, `confirmed` when KF Auth has verified it as theirs. */
 export async function accountWithAddress(
   db: Db,
   kf: Addresses,

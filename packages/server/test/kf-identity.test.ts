@@ -23,7 +23,7 @@ async function world(people: Record<string, string>) {
   const h = await harness()
   const { db } = h.ports
   let who = ''
-  const kfState = { down: false, orgs: {} as Record<string, string[]> }
+  const kfState = { down: false, verified: true, orgs: {} as Record<string, string[]> }
   const kfFetch = (async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input)
     if (!url.startsWith('http://kf/')) return realFetch(input)
@@ -48,7 +48,7 @@ async function world(people: Record<string, string>) {
     }
     const id = /\/internal\/users\/([^/]+)$/.exec(url)?.[1]
     return id && people[id]
-      ? Response.json({ id, email: people[id], emailVerified: true })
+      ? Response.json({ id, email: people[id], emailVerified: kfState.verified })
       : new Response('{}', { status: 404 })
   }) as typeof fetch
   globalThis.fetch = kfFetch
@@ -235,6 +235,13 @@ describe('adding people by address', () => {
     kfState.down = false
     await signIn('ada')
     expect(await isMember(ada.id)).toBe(true)
+  })
+
+  it('waits while the address is not verified', async () => {
+    const { ada, add, isMember, kfState } = await withOrg()
+    kfState.verified = false
+    expect((await add()).status).toBe('pending')
+    expect(await isMember(ada.id)).toBe(false)
   })
 
   it('lets only the current holder accept an invitation', async () => {
