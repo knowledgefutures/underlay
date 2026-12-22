@@ -144,6 +144,8 @@ export function closedOrgRoute(path: string): string | null {
   return MOVED_ORG_ROUTES[route] ?? 'Not found'
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
 /** Robots that open a page when a person asks an assistant about it, not to crawl or train. */
 const USER_FETCHERS = ['Claude-User', 'ChatGPT-User', 'Perplexity-User', 'MistralAI-User']
 
@@ -151,6 +153,28 @@ export function createApp(setup: Setup) {
   const app = new Hono<AppEnv>()
   /** Requests the page renderer makes to this app in-process, with their page's context. */
   const inProcess = new WeakMap<Request, PageContext>()
+
+  // For every response, unless its route set a stricter one (the agent page). HSTS is for this
+  // host alone, and only where the site is on https.
+  app.use('*', async (c, next) => {
+    await next()
+    if (inProcess.has(c.req.raw)) return
+    const headers: Record<string, string> = {
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
+      'content-security-policy': "frame-ancestors 'self'",
+    }
+    if ((c.var.config?.appUrl ?? c.req.url).startsWith('https://'))
+      headers['strict-transport-security'] = 'max-age=15552000'
+    const missing = Object.entries(headers).filter(([name]) => !c.res.headers.has(name))
+    try {
+      for (const [name, value] of missing) c.res.headers.set(name, value)
+    } catch {
+      // A response with immutable headers (one fetched from elsewhere): copy it.
+      c.res = new Response(c.res.body, c.res)
+      for (const [name, value] of missing) c.res.headers.set(name, value)
+    }
+  })
 
   // Sized org images: public, so before the session is read (api/images.ts).
   app.route(
@@ -269,6 +293,16 @@ export function createApp(setup: Setup) {
       c.res = new Response(c.res.body, c.res)
       for (const v of cookies) c.res.headers.append('set-cookie', v)
     }
+  })
+
+  // A session's changes come from this site's own pages; keys are not affected.
+  app.use('*', async (c, next) => {
+    if (c.var.principal?.scope !== 'session' || SAFE_METHODS.has(c.req.method)) return next()
+    const site = c.req.header('sec-fetch-site')
+    const origin = c.req.header('origin')
+    const own = [new URL(c.var.config.appUrl).origin, new URL(c.req.url).origin]
+    if (site ? site === 'same-origin' : !origin || own.includes(origin)) return next()
+    return c.json({ error: 'This request must come from the site itself', statusCode: 403 }, 403)
   })
 
   app.use('*', async (c, next) => {

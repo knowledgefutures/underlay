@@ -1,5 +1,13 @@
-# Cloudflare static assets: response headers by path. Plain-text files need an
-# explicit charset, or browsers read UTF-8 as Windows-1252 (an arrow shows as â†’).
+# Cloudflare static assets: response headers by path.
+
+# What the server sets on every response (server's app.ts), for the files it doesn't serve.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=15552000
+
+# Plain-text files need an explicit charset, or browsers read UTF-8 as Windows-1252 (an
+# arrow shows as â†’).
 /*.txt
   Content-Type: text/plain; charset=utf-8
 
