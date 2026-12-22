@@ -22,6 +22,7 @@ import { assetTags } from 'virtual:underlay/client-assets'
 import { routes } from '~/App'
 import { type ApiFn, setSsrApiResolver } from '~/lib/fetch-base'
 import { textHref } from '~/lib/format'
+import { localRedirect } from '~/lib/local-redirect'
 import { escapeHtml } from '~/lib/markdown'
 
 import template from '../index.html?raw'
@@ -57,15 +58,6 @@ const page = template
  */
 function fill(html: string, placeholder: string, content: string): string {
   return html.replace(placeholder, () => content)
-}
-
-/**
- * Loader redirects are built from route params, which React Router decodes, so
- * `/%2Fevil.com/x/diff` would yield `Location: //evil.com/...`. Every legitimate
- * loader redirect is a local path, so anything else goes home.
- */
-function localRedirect(location: string): string {
-  return location.startsWith('/') && !/^\/[/\\]/.test(location) ? location : '/'
 }
 
 /**

@@ -367,6 +367,7 @@ try {
       has: ['/org/authors/v/1.0.0/records/Author/ada'],
     },
     { path: '/org/authors/v/v1.0.0', status: 302, location: '/org/authors/v/1.0.0' },
+    { path: '/%2Fexample.org/authors/v/v1.0.0', status: 302, location: '/' },
     { path: '/org/authors/schemas', status: 200, has: ['Author', 'born', 'integer'] },
     { path: '/org/authors/assets', status: 200, has: ['Assets — org/authors', 'No assets'] },
     { path: '/org/authors/v/1.0.0/assets', status: 200, has: ['Assets 1.0.0 — org/authors'] },
