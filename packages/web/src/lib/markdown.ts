@@ -31,6 +31,10 @@ function safeUrl(href: string): boolean {
 
 const md = new Marked({
   gfm: true,
+  // marked skips escaping text that follows an opening tag such as <code>.
+  walkTokens(token) {
+    if (token.type === 'text') token.escaped = false
+  },
   renderer: {
     html({ text }) {
       return escapeHtml(text)
