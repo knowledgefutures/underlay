@@ -2138,7 +2138,7 @@ export function App({
   const lit = (p: SidePane) => focus === 'side' && !overlay && card === p
   const statusLine = prompt ? (
     <Text wrap="truncate-end">
-      <Text color={prompt.loud ? C.rd : C.bl}>{prompt.label}: </Text>
+      <Text color={prompt.loud ? C.rd : C.bl}>{plain(prompt.label)}: </Text>
       <Text color={C.wh}>{prompt.value}▏</Text>
     </Text>
   ) : status ? (
@@ -2304,7 +2304,7 @@ export function App({
       </Box>
       {prompt ? (
         <Text wrap="truncate-end">
-          <Text color={prompt.loud ? C.rd : C.bl}>{prompt.label}: </Text>
+          <Text color={prompt.loud ? C.rd : C.bl}>{plain(prompt.label)}: </Text>
           <Text color={C.wh}>{prompt.value}▏</Text>
         </Text>
       ) : status ? (
