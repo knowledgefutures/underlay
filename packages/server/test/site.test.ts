@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest'
 
-import { createApp } from '../src/app.js'
+import { createApp, type RenderPage } from '../src/app.js'
 import { cleanup, harness } from './harness.js'
 import { setup } from './kf-app.js'
 
@@ -60,6 +60,38 @@ describe('changes made with a session', () => {
       }),
     )
     expect(res.status).toBe(202)
+  })
+})
+
+describe('response headers', () => {
+  it('are set on pages and the API, and leave stricter ones', async () => {
+    const h = await harness()
+    let appUrl = 'https://test'
+    const renderPage: RenderPage = async (req) =>
+      new Response('<p>page</p>', {
+        headers: {
+          'content-type': 'text/html',
+          ...(req.url.endsWith('/strict') ? { 'referrer-policy': 'no-referrer' } : {}),
+        },
+      })
+    const app = createApp(() => ({
+      ports: h.ports,
+      config: { appUrl, deployment: 'test' },
+      authenticate: async () => null,
+      renderPage,
+    }))
+    const headers = async (path: string) =>
+      (await app.fetch(new Request(`http://test${path}`))).headers
+    for (const path of ['/explore', '/api/health', '/api/nothing']) {
+      const got = await headers(path)
+      expect(got.get('x-content-type-options')).toBe('nosniff')
+      expect(got.get('referrer-policy')).toBe('strict-origin-when-cross-origin')
+      expect(got.get('content-security-policy')).toBe("frame-ancestors 'self'")
+      expect(got.get('strict-transport-security')).toBe('max-age=15552000')
+    }
+    expect((await headers('/docs/strict')).get('referrer-policy')).toBe('no-referrer')
+    appUrl = 'http://localhost:4200'
+    expect((await headers('/api/health')).has('strict-transport-security')).toBe(false)
   })
 })
 

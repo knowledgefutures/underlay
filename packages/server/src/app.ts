@@ -154,6 +154,28 @@ export function createApp(setup: Setup) {
   /** Requests the page renderer makes to this app in-process, with their page's context. */
   const inProcess = new WeakMap<Request, PageContext>()
 
+  // For every response, unless its route set a stricter one (the agent page). HSTS is for this
+  // host alone, and only where the site is on https.
+  app.use('*', async (c, next) => {
+    await next()
+    if (inProcess.has(c.req.raw)) return
+    const headers: Record<string, string> = {
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
+      'content-security-policy': "frame-ancestors 'self'",
+    }
+    if ((c.var.config?.appUrl ?? c.req.url).startsWith('https://'))
+      headers['strict-transport-security'] = 'max-age=15552000'
+    const missing = Object.entries(headers).filter(([name]) => !c.res.headers.has(name))
+    try {
+      for (const [name, value] of missing) c.res.headers.set(name, value)
+    } catch {
+      // A response with immutable headers (one fetched from elsewhere): copy it.
+      c.res = new Response(c.res.body, c.res)
+      for (const [name, value] of missing) c.res.headers.set(name, value)
+    }
+  })
+
   // Sized org images: public, so before the session is read (api/images.ts).
   app.route(
     '/',

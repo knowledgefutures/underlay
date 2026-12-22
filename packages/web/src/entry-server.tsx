@@ -160,12 +160,9 @@ async function renderContext(context: StaticHandlerContext): Promise<Response> {
     errors: serializeErrors(context.errors),
   }).replace(/</g, '\\u003c')
 
+  const hydration = `window.__staticRouterHydrationData=${hydrationData}`
   let out = fill(page, '<!--ssr-outlet-->', html)
-  out = fill(
-    out,
-    '<!--ssr-data-->',
-    `<script>window.__staticRouterHydrationData=${hydrationData}</script>`,
-  )
+  out = fill(out, '<!--ssr-data-->', `<script>${hydration}</script>`)
   if (title) out = fill(out, '<title>Underlay</title>', `<title>${escapeHtml(title)}</title>`)
   if (description) {
     out = fill(
@@ -186,8 +183,18 @@ async function renderContext(context: StaticHandlerContext): Promise<Response> {
 
   return new Response(out, {
     status: context.statusCode,
-    headers: { 'content-type': 'text/html; charset=utf-8' },
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'content-security-policy-report-only': await scriptPolicy(hydration),
+    },
   })
+}
+
+/** Which scripts a page runs: the built ones and its hydration data. Reported, not enforced. */
+async function scriptPolicy(inline: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(inline))
+  const hash = btoa(String.fromCharCode(...new Uint8Array(digest)))
+  return `script-src 'self' 'sha256-${hash}'; object-src 'none'; base-uri 'self'`
 }
 
 /** FNV-1a, hex: enough to tell one build's asset names from another's. */
