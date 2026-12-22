@@ -69,6 +69,7 @@ export class LocalStore {
   }
 
   statePath(cid: string) {
+    v3.checkCollectionId(cid)
     return join(this.root, 'local', `${cid}.json`)
   }
 

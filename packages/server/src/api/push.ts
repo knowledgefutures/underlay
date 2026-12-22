@@ -9,7 +9,13 @@
  *   GET    /:owner/:slug/push/:sid                 status (and result after an async commit)
  *   DELETE /:owner/:slug/push/:sid                 abandon
  */
-import { checkPatternSafety, hashSchema, parseSemver, schemaRelaxes } from '@underlay/protocol'
+import {
+  checkPatternSafety,
+  hashSchema,
+  parseSemver,
+  PatternChecks,
+  schemaRelaxes,
+} from '@underlay/protocol'
 import { and, count, eq, isNotNull, isNull, sum } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
 
@@ -382,10 +388,11 @@ export function pushRoutes() {
     // Patterns that backtrack for minutes: refused in new and changed schemas only,
     // so a collection that already holds one can still push.
     if (body.schemas !== undefined) {
+      const checks = new PatternChecks()
       for (const [slug, s] of Object.entries(schemas as Record<string, unknown>)) {
         const kept = base.schemas[slug]
         if (kept && hashSchema(kept) === hashSchema(s)) continue
-        const slow = checkPatternSafety(slug, s)
+        const slow = checkPatternSafety(slug, s, checks)
         if (slow) return jsonError(c, 422, slow)
       }
     }

@@ -23,6 +23,7 @@ import { eventsFor, type Presence, presenceOf } from '../refs/log.js'
 import { fileSizes } from '../versions/file-refs.js'
 import { getRecord, loadView } from '../versions/view.js'
 import { jsonError, memberOrgIds } from './access.js'
+import { readJson } from './body.js'
 
 /** Hashes one batch request may ask for: each costs a few queries, and D1 allows 1,000. */
 export const MAX_BATCH_HASHES = 100
@@ -255,8 +256,9 @@ export function recordRoutes() {
   })
 
   app.post('/api/records/batch', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { hashes?: unknown } | null
-    const hashes = Array.isArray(body?.hashes)
+    const body = await readJson(c, 64 * 1024)
+    if (body instanceof Response) return body
+    const hashes = Array.isArray(body.hashes)
       ? body.hashes.filter((h): h is string => typeof h === 'string')
       : null
     if (!hashes || hashes.length === 0 || hashes.length > MAX_BATCH_HASHES)

@@ -11,6 +11,7 @@ import { adminRoutes } from './api/admin.js'
 import { agentRoutes } from './api/agent.js'
 import { arkRoutes } from './api/ark.js'
 import { avatarRoutes } from './api/avatars.js'
+import { BodyTooLarge, limitJson, MAX_JSON_BYTES, readBytes } from './api/body.js'
 import { cleanupRoutes } from './api/cleanup.js'
 import { cliRoutes } from './api/cli.js'
 import { collectionRoutes } from './api/collections.js'
@@ -192,13 +193,25 @@ export function createApp(setup: Setup) {
     return c.json({ error: 'Rate limit exceeded', statusCode: 429 }, 429)
   })
 
-  app.on(['GET', 'POST'], '/api/auth/*', (c) => {
+  app.on(['GET', 'POST'], '/api/auth/*', async (c) => {
     const closed = closedOrgRoute(c.req.path)
     if (closed) return c.json({ error: closed, statusCode: 404 }, 404)
     const { authHandler } = setup(c)
-    return authHandler
-      ? authHandler(c.req.raw)
-      : c.json({ error: 'Auth is not configured', statusCode: 404 }, 404)
+    if (!authHandler) return c.json({ error: 'Auth is not configured', statusCode: 404 }, 404)
+    if (!c.req.raw.body) return authHandler(c.req.raw)
+    try {
+      const body = await readBytes(c, MAX_JSON_BYTES)
+      const { method, headers } = c.req.raw
+      return await authHandler(new Request(c.req.url, { method, headers, body }))
+    } catch (err) {
+      if (!(err instanceof BodyTooLarge)) throw err
+      return c.json({ error: `Body exceeds ${MAX_JSON_BYTES} bytes`, statusCode: 413 }, 413)
+    }
+  })
+
+  app.use('*', (c, next) => {
+    limitJson(c)
+    return next()
   })
 
   // Pages that moved: the protocol into the docs, the steward hub to /admin.

@@ -12,6 +12,7 @@ import {
   SchemaError,
   stripToSchema,
 } from '../src/index.js'
+import { PatternChecks, validatorCacheSize } from '../src/validate.js'
 
 const errors = (schema: unknown, data: unknown) => compileSchema(schema)(data)
 const valid = (schema: unknown, data: unknown) => errors(schema, data).length === 0
@@ -316,6 +317,53 @@ describe('compileSchema', () => {
     expect(valid({ properties: props, not: { type: 'null' } }, { a: 'x', b: 'y' })).toBe(true)
   })
 
+  it('limits how far the $refs of a schema expand on one record', () => {
+    const definitions: Record<string, unknown> = { d40: { type: 'object' } }
+    for (let i = 0; i < 40; i++)
+      definitions[`d${i}`] = {
+        allOf: [{ $ref: `#/definitions/d${i + 1}` }, { $ref: `#/definitions/d${i + 1}` }],
+      }
+    const fans = (d: string) => compileSchema({ definitions, $ref: `#/definitions/${d}` })({})
+    expect(fans('d30')).toEqual([])
+    expect(fans('d0')).toEqual(['/ schema could not be applied: its "$ref"s expand too far'])
+
+    // A definition that is itself long counts for more.
+    const long = { allOf: Array.from({ length: 9_000 }, () => ({ type: 'object' })) }
+    expect(
+      compileSchema({ definitions: { ...definitions, d10: long }, $ref: '#/definitions/d0' })({}),
+    ).toEqual(['/ schema could not be applied: its "$ref"s expand too far'])
+    // Without $refs a long schema is fine on a long record.
+    const wide = {
+      items: { anyOf: Array.from({ length: 2_000 }, (_, i) => ({ const: i })) },
+    }
+    expect(valid(wide, Array(100).fill(1_999))).toBe(true)
+
+    // The limit grows with the record: a long list of references is fine.
+    const list = compileSchema({
+      definitions: {
+        n: { anyOf: [{ $ref: '#/definitions/s' }, { type: 'number' }] },
+        s: { type: 'string' },
+      },
+      type: 'array',
+      items: { $ref: '#/definitions/n' },
+    })
+    expect(list(Array.from({ length: 50_000 }, (_, i) => i))).toEqual([])
+  })
+
+  it('keeps compiled validators up to a total size', () => {
+    const wide = (tag: string) => ({
+      properties: Object.fromEntries(
+        Array.from({ length: 5_000 }, (_, i) => [`${tag}_property_${i}`, {}]),
+      ),
+    })
+    const first = compileSchema(wide('a'))
+    expect(compileSchema(wide('a'))).toBe(first)
+    for (let i = 0; i < 12; i++) compileSchema(wide(`b${i}`))
+    expect(validatorCacheSize().bytes).toBeLessThanOrEqual(1024 * 1024)
+    expect(validatorCacheSize().schemas).toBeGreaterThan(1)
+    expect(compileSchema(wide('a'))).not.toBe(first)
+  })
+
   it('stays fast on a deep record under a recursive oneOf schema', () => {
     // The shape that made exhaustive checking exponential (a production schema).
     const schema = {
@@ -452,13 +500,51 @@ describe('checkSchema', () => {
     ).toMatch(/"patternProperties" pattern longer than 256/)
   })
 
-  it('refuses patterns that nest one unbounded repeat in another', () => {
-    for (const p of ['^(a+)+$', '(a*)*', '(\\w+\\s?)*$', '(?:x+)+', '((a+)b)+', '(.*,)*x'])
+  it('refuses patterns that match one text in very many ways', () => {
+    for (const p of [
+      '^(a+)+$',
+      '(a*)*',
+      '(\\w+\\s?)*$',
+      '(?:x+)+',
+      '((a+)b)+',
+      '(.*,)*x',
+      // Alternatives, or optional parts, that overlap inside a repeat.
+      '^(a|a)+$',
+      '^(\\w|\\d)+$',
+      '^(a|a?)+$',
+      '^([a-z]|[a-m])*$',
+      '^(a(b?|c?))+$',
+      '^(ab|a|b)+$',
+      '^(?:é|[à-ü])*$',
+      '^(\\u0061|a)+$',
+      '^(\\d{1,3},?)+$',
+      '^(?=(a|a)+$).*',
+      // Bounded, but with as many ways.
+      '(a|a){40}$',
+      '(a?){50}$',
+      'a?'.repeat(60) + '$',
+      '(ab)?'.repeat(50) + '$',
+      '^(\\w{1,20}\\s?){1,20}$',
+      // Four or more loops in a row over the same text.
+      '^a*a*a*a*b$',
+      '^.*a.*b.*c.*d$',
+      '^(\\w+\\s?){1,5}$',
+      // Without a repeat, but with many alternatives.
+      '^' + '(a|a)'.repeat(24) + '$',
+      '^((a|a|xy|xz|xw){8}){3}$',
+      '^(?:((a|a){8}){3}!|' + 'c?'.repeat(20) + ')$',
+      // Flags inside the pattern, back-references, scripts.
+      '^(?i:(a|A)+)$',
+      '^(?s:(.|\\n)+)b$',
+      '^(x?)(\\1ab|ab)+$',
+      '^(abc)(\\1d|abcd)+$',
+      '^(\\p{Script=Thai}|\\p{L})+$',
+    ])
       expect(
         checkPatternSafety('T', { properties: { s: { type: 'string', pattern: p } } }),
-      ).toMatch(/"pattern" that nests one unbounded repeat/)
+      ).toMatch(/"pattern" that can match the same text in very many ways/)
     expect(checkPatternSafety('T', { patternProperties: { '^(a+)+$': {} } })).toMatch(
-      /"patternProperties" pattern that nests/,
+      /"patternProperties" pattern that can match/,
     )
     for (const p of [
       '^[a-z]+$',
@@ -469,10 +555,31 @@ describe('checkSchema', () => {
       '\\(a+\\)+',
       '(ab)+',
       '^(a+)?$',
+      '^(foo|bar)+$',
+      '^\\S+@\\S+\\.\\S+$',
+      '^(?=.*[A-Z])(?=.*\\d)(?=.*\\W).{8,}$',
+      '^\\d{1,3}(,\\d{3})*(\\.\\d+)?$',
+      '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$',
+      '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
+      '^P(?!$)(\\d+Y)?(\\d+M)?(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?$',
+      '^((25[0-5]|(2[0-4]|1\\d|[1-9]|)\\d)\\.?\\b){4}$',
+      '^(?<y>\\d{4})-(\\w)\\2+$',
+      "^[\\p{L}\\p{M}' -]+$",
+      '^(\\p{Lu}|\\p{Ll}|\\p{N})+$',
+      '^(?-i:(a|A)+)$',
+      '^(.)(.)(.)(.)\\4\\3\\2\\1$',
+      '^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|january|february|march|april|june)$',
     ])
       expect(checkPatternSafety('T', { properties: { s: { type: 'string', pattern: p } } })).toBe(
         null,
       )
+    // Wherever a $ref can reach.
+    expect(
+      checkPatternSafety('T', {
+        extra: { examples: { pattern: '^(a|a)+$' } },
+        $ref: '#/extra/examples',
+      }),
+    ).toMatch(/very many ways/)
     // checkSchema itself still accepts it: schemas collections already hold keep working.
     expect(checkSchema('T', { properties: { s: { type: 'string', pattern: '^(a+)+$' } } })).toBe(
       null,
@@ -482,6 +589,25 @@ describe('checkSchema', () => {
   it('checks type slugs', () => {
     expect(checkSchema('a/b', {})).toMatch(/Invalid type slug "a\/b"/)
     expect(checkSchema('.hidden', {})).toMatch(/Invalid type slug/)
+  })
+
+  it('limits the patterns with repeats that one push’s new schemas hold', () => {
+    const schema = (from: number, n: number) => ({
+      patternProperties: Object.fromEntries(
+        Array.from({ length: n }, (_, i) => [`^x${from + i}+$`, {}]),
+      ),
+    })
+    const checked = new PatternChecks()
+    expect(checkPatternSafety('A', schema(0, 600), checked)).toBe(null)
+    expect(checkPatternSafety('B', schema(0, 600), checked)).toBe(null)
+    expect(checkPatternSafety('C', schema(600, 600), checked)).toMatch(/over 1000 different/)
+
+    // Patterns that take long to check run into their own limit.
+    const dense = Array.from({ length: 80 }, (_, i) => `${String.fromCharCode(0x4e00 + i)}.`)
+    const patternProperties = Object.fromEntries(
+      Array.from({ length: 50 }, (_, i) => [`(?:${i}|${dense.join('|')})+`, {}]),
+    )
+    expect(checkPatternSafety('D', { patternProperties })).toMatch(/too complex to check/)
   })
 
   it('checkSchemaFull applies every acceptance rule, and never throws', () => {

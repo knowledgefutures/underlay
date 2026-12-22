@@ -6,6 +6,7 @@
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
+import { loadSettings } from './config.js'
 import { type KeyStore, keychainOrFile } from './keys.js'
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
@@ -37,15 +38,16 @@ export function defaultEnv(vars: NodeJS.ProcessEnv = process.env): Env {
     vars.UNDERLAY_CONFIG_DIR ?? join(vars.XDG_CONFIG_HOME ?? join(home, '.config'), 'underlay')
   const dataDir =
     vars.UNDERLAY_DATA_DIR ?? join(vars.XDG_DATA_HOME ?? join(home, '.local', 'share'), 'underlay')
-  return {
+  const env: Env = {
     home,
     configDir,
     dataDir,
     homeDir: vars.UNDERLAY_HOME ? resolve(vars.UNDERLAY_HOME) : null,
     fetch: (url, init) => fetch(url, init),
-    keys: keychainOrFile(configDir, vars),
+    keys: keychainOrFile(configDir, vars, () => loadSettings(env).defaultRemote),
     now: () => new Date(),
   }
+  return env
 }
 
 /** `~/x` and relative paths, made absolute. */

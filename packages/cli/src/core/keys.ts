@@ -1,8 +1,9 @@
 /**
  * Where API keys are kept: the macOS keychain (`security`), or a 0600 file per remote in
  * the config folder elsewhere. A key in the environment (`UNDERLAY_KEY`, or
- * `UNDERLAY_KEY_<REMOTE>` with the remote's address in capitals and `_` for anything else)
- * wins over both, for CI and scripts.
+ * `UNDERLAY_KEY_<REMOTE>` with the remote's address in capitals, `__` for `-`, and `_` for `.` and `:`)
+ * wins over both, for CI and scripts. `UNDERLAY_KEY` is the default remote's key and is sent
+ * to no other.
  */
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -17,8 +18,12 @@ export interface KeyStore {
 }
 
 const SERVICE = 'underlay-cli'
-const envName = (remote: string) =>
-  `UNDERLAY_KEY_${remote.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`
+/** The variable that holds a remote's key: no two addresses share one. */
+export const envName = (remote: string) =>
+  `UNDERLAY_KEY_${remote
+    .toUpperCase()
+    .replace(/-/g, '__')
+    .replace(/[^A-Z0-9]/g, '_')}`
 
 export function fileKeys(dir: string): KeyStore {
   const path = (remote: string) => join(dir, 'keys', remote.replace(/[^A-Za-z0-9._-]/g, '_'))
@@ -80,7 +85,11 @@ export function keychainKeys(): KeyStore {
 }
 
 /** The keychain on macOS, files elsewhere (or with `UNDERLAY_KEYS=file`); the environment first. */
-export function keychainOrFile(configDir: string, vars: NodeJS.ProcessEnv): KeyStore {
+export function keychainOrFile(
+  configDir: string,
+  vars: NodeJS.ProcessEnv,
+  defaultRemote: () => string,
+): KeyStore {
   const base =
     process.platform === 'darwin' && vars.UNDERLAY_KEYS !== 'file'
       ? keychainKeys()
@@ -91,7 +100,9 @@ export function keychainOrFile(configDir: string, vars: NodeJS.ProcessEnv): KeyS
     get: (remote) =>
       remote.startsWith('secret:')
         ? base.get(remote)
-        : (vars[envName(remote)] ?? vars.UNDERLAY_KEY ?? base.get(remote)),
+        : (vars[envName(remote)] ??
+          (remote === defaultRemote() ? vars.UNDERLAY_KEY : undefined) ??
+          base.get(remote)),
     set: (remote, key) => base.set(remote, key),
     delete: (remote) => base.delete(remote),
   }

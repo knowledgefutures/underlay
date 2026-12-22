@@ -1,5 +1,8 @@
 /** underlay: the Underlay CLI. The commands are in program.ts; plain `underlay` in a terminal opens the UI. */
+import { inspect } from 'node:util'
+
 import { CliError } from './core/env.js'
+import { plain } from './core/plain.js'
 import { checkForUpdate } from './core/update.js'
 import { env, openUi, program } from './program.js'
 
@@ -19,9 +22,9 @@ async function main() {
 
 main().catch((err: unknown) => {
   if (err instanceof CliError) {
-    console.error(`underlay: ${err.message}`)
+    console.error(`underlay: ${plain(err.message)}`)
     process.exit(1)
   }
-  console.error(err)
+  console.error(plain(inspect(err)))
   process.exit(1)
 })

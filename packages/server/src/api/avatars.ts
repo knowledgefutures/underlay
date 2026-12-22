@@ -23,14 +23,12 @@ import { avatarFolder, deleteOwnedAvatar, sniffRaster } from '../lib/avatars.js'
 import type { PublicAssets } from '../ports.js'
 import { isAdmin, jsonError, manageRole } from './access.js'
 import { orgBySlug, requireUser } from './accounts.js'
-import { BodyTooLarge, readBytes } from './body.js'
+import { BodyTooLarge, MULTIPART_OVERHEAD, readBytes } from './body.js'
 
 /** Logos show at a couple of hundred pixels; GitHub caps profile pictures at 1 MB too. */
 export const AVATAR_MAX_BYTES = 1024 * 1024
 /** A cover runs the page's width: a 2400px-wide JPEG fits. */
 export const COVER_MAX_BYTES = 3 * 1024 * 1024
-/** Multipart framing around the file. */
-const MULTIPART_OVERHEAD = 64 * 1024
 const CACHE_CONTROL = 'public, max-age=31536000, immutable'
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
