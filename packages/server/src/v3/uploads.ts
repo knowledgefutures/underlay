@@ -728,15 +728,18 @@ registerJob('v3.uploadPrepare', async (job, ports) => {
     })
     return
   }
+  const checked = new Map<string, boolean>()
   for (const [type, body] of reserved.schemas) {
     if (body === null) {
       if (Object.hasOwn(schemas, type)) delete schemas[type]
       continue
     }
+    const held = headSchemas[type]
+    const kept = isObject(held) && hashSchema(held) === hashSchema(body)
     const err =
       v3.checkKey(v3.SCHEMA_TYPE, type) ??
       checkSchemaFull(type, body) ??
-      checkPatternSafety(type, body)
+      (kept ? null : checkPatternSafety(type, body, checked))
     if (err) problems.push(err)
     else schemas[type] = body
   }

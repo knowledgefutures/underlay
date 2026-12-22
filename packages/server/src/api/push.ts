@@ -382,10 +382,11 @@ export function pushRoutes() {
     // Patterns that backtrack for minutes: refused in new and changed schemas only,
     // so a collection that already holds one can still push.
     if (body.schemas !== undefined) {
+      const checked = new Map<string, boolean>()
       for (const [slug, s] of Object.entries(schemas as Record<string, unknown>)) {
         const kept = base.schemas[slug]
         if (kept && hashSchema(kept) === hashSchema(s)) continue
-        const slow = checkPatternSafety(slug, s)
+        const slow = checkPatternSafety(slug, s, checked)
         if (slow) return jsonError(c, 422, slow)
       }
     }

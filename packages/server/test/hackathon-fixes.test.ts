@@ -142,13 +142,12 @@ describe('hackathon audit fixes', () => {
 
   it('refuses a schema with a backtracking pattern (S1)', async () => {
     const { h, base } = await setup()
-    const slow = {
-      type: 'object',
-      properties: { s: { type: 'string', pattern: '^(a+)+$' } },
+    for (const pattern of ['^(a+)+$', '^(a|a)+$']) {
+      const slow = { type: 'object', properties: { s: { type: 'string', pattern } } }
+      const refused = await open(h, base, { base: null, schemas: { Book, Slow: slow } })
+      expect(refused.status).toBe(422)
+      expect((await json(refused)).error).toMatch(/Schema "Slow" has a "pattern" that can match/)
     }
-    const refused = await open(h, base, { base: null, schemas: { Book, Slow: slow } })
-    expect(refused.status).toBe(422)
-    expect((await json(refused)).error).toMatch(/Schema "Slow" has a "pattern" that nests/)
     const fine = await open(h, base, {
       base: null,
       schemas: { Book, Date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } },
