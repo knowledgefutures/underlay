@@ -241,11 +241,12 @@ export default function DocsApiAccounts() {
         </p>
         <p>
           Add someone by email, with no invitation to accept. Someone with an Underlay account joins
-          at once (<code>201</code>, <code>status: "added"</code>, or <code>"already-member"</code>
-          ). Anyone else is remembered and joins the first time they sign in with that address (
-          <code>202</code>, <code>status: "pending"</code>). The address is matched without regard
-          to case. <code>role</code> is <code>member</code> (the default) or <code>admin</code>,
-          which only an owner may add; owners are invited instead.{' '}
+          at once when KF Auth confirms the address is theirs (<code>201</code>,{' '}
+          <code>status: "added"</code>, or <code>"already-member"</code>). Anyone else is remembered
+          and joins the next time they sign in with that address (<code>202</code>,{' '}
+          <code>status: "pending"</code>). The address is matched without regard to case.{' '}
+          <code>role</code> is <code>member</code> (the default) or <code>admin</code>, which only
+          an owner may add; owners are invited instead.{' '}
           <code>GET /api/accounts/:slug/members/pending</code> lists the adds still waiting, and{' '}
           <code>DELETE /api/accounts/:slug/members/pending/:id</code> drops one. Someone added
           without an account gets an email from KF Auth with a link that signs them in;{' '}
@@ -450,7 +451,8 @@ export default function DocsApiAccounts() {
         <p>
           Accept an invitation to an organization. <code>token</code> is the invitation&rsquo;s id;
           the invitation must be pending, unexpired, and addressed to your account&rsquo;s email.
-          Anything else returns <code>404</code>, whatever the reason.
+          Anything else returns <code>404</code>, whatever the reason. <code>503</code> means your
+          address could not be confirmed with KF Auth just now; try again.
         </p>
         <h3>Request</h3>
         <pre className="bg-ink text-parchment rounded-surface overflow-x-auto p-3 text-xs">
