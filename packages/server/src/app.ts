@@ -144,6 +144,8 @@ export function closedOrgRoute(path: string): string | null {
   return MOVED_ORG_ROUTES[route] ?? 'Not found'
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
 /** Robots that open a page when a person asks an assistant about it, not to crawl or train. */
 const USER_FETCHERS = ['Claude-User', 'ChatGPT-User', 'Perplexity-User', 'MistralAI-User']
 
@@ -269,6 +271,16 @@ export function createApp(setup: Setup) {
       c.res = new Response(c.res.body, c.res)
       for (const v of cookies) c.res.headers.append('set-cookie', v)
     }
+  })
+
+  // A session's changes come from this site's own pages; keys are not affected.
+  app.use('*', async (c, next) => {
+    if (c.var.principal?.scope !== 'session' || SAFE_METHODS.has(c.req.method)) return next()
+    const site = c.req.header('sec-fetch-site')
+    const origin = c.req.header('origin')
+    const own = [new URL(c.var.config.appUrl).origin, new URL(c.req.url).origin]
+    if (site ? site === 'same-origin' : !origin || own.includes(origin)) return next()
+    return c.json({ error: 'This request must come from the site itself', statusCode: 403 }, 403)
   })
 
   app.use('*', async (c, next) => {
