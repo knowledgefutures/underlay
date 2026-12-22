@@ -120,6 +120,30 @@ async function copyRecordFiles(
 
 type Placement = typeof schema.placements.$inferSelect
 
+export const OTHER_OWNER_ERROR =
+  "This mirror's storage belongs to an organization that no longer owns the collection."
+
+/** A mirror's location, when it is enabled and the platform's or the collection owner's. */
+async function mirrorLocation(ports: Ports, p: Placement) {
+  const [row] = await ports.db
+    .select({ loc: schema.storageLocations, owner: schema.collections.organizationId })
+    .from(schema.placements)
+    .innerJoin(
+      schema.storageLocations,
+      eq(schema.storageLocations.id, schema.placements.locationId),
+    )
+    .innerJoin(schema.collections, eq(schema.collections.id, schema.placements.collectionId))
+    .where(eq(schema.placements.id, p.id))
+  if (!row || row.loc.status === 'disabled') return null
+  if (row.loc.organizationId === null || row.loc.organizationId === row.owner) return row.loc
+  if (p.state !== 'error' || p.lastError !== OTHER_OWNER_ERROR)
+    await ports.db
+      .update(schema.placements)
+      .set({ state: 'error', lastError: OTHER_OWNER_ERROR, updatedAt: new Date() })
+      .where(eq(schema.placements.id, p.id))
+  return null
+}
+
 /**
  * The org's default mirror placements, made concrete for one collection: a
  * collection row per org default it doesn't override, so each collection has
@@ -224,11 +248,8 @@ export async function mirrorStep(ports: Ports, placementId: string): Promise<boo
   const prev = versions.find((v) => v.seq === seq - 1) ?? null
   if (!version) throw new Error(`Collection ${collectionId} has no version ${seq}`)
 
-  const [loc] = await db
-    .select()
-    .from(schema.storageLocations)
-    .where(eq(schema.storageLocations.id, p.locationId))
-  if (!loc || loc.status === 'disabled') return false
+  const loc = await mirrorLocation(ports, p)
+  if (!loc) return false
 
   // One copy at a time: a job queued while another holds the lease leaves it be
   // (the holder re-checks the head when it finishes).
@@ -407,11 +428,8 @@ export async function mirrorCollectionInfo(
     (p) => p.syncedSeq > 0 && p.state !== 'paused',
   )
   for (const p of mirrors) {
-    const [loc] = await ports.db
-      .select()
-      .from(schema.storageLocations)
-      .where(eq(schema.storageLocations.id, p.locationId))
-    if (!loc || loc.status === 'disabled') continue
+    const loc = await mirrorLocation(ports, p)
+    if (!loc) continue
     try {
       const dest = await locationStore(ports, loc)
       await dest.put(keys.collection(collectionId), JSON.stringify(info, null, 1), {

@@ -325,8 +325,8 @@ export default function DocsApiCollections() {
         <h2 id="patch-api-collections-owner-slug">PATCH /api/collections/:owner/:slug</h2>
         <p className="scope">
           Auth: write access (a member, by session or a <code>write</code> or <code>admin</code>{' '}
-          key); changing <code>public</code> also needs the owner or admin role, by session or an{' '}
-          <code>admin</code> key not scoped to specific collections
+          key); changing <code>slug</code> or <code>public</code> also needs the owner or admin
+          role, by session or an <code>admin</code> key not scoped to specific collections
         </p>
         <p>
           Update a collection&rsquo;s <code>name</code>, <code>slug</code>, or <code>public</code>.
@@ -512,7 +512,8 @@ export default function DocsApiCollections() {
         </p>
         <p>
           Move a collection to another organization. Its slug stays the same, so the target must not
-          already have a collection with that slug.
+          already have a collection with that slug. Mirrors to the old organization&rsquo;s storage
+          end, and webhooks are turned off until the new organization turns them on again.
         </p>
         <h3>Request</h3>
         <pre className="bg-ink text-parchment rounded-surface overflow-x-auto p-3 text-xs">
