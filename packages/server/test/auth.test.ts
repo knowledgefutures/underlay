@@ -580,6 +580,7 @@ describe('agent links', () => {
     expect(res.headers.get('cache-control')).toBe('no-store')
     expect(res.headers.get('referrer-policy')).toBe('no-referrer')
     expect(res.headers.get('content-security-policy')).toContain("default-src 'none'")
+    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
     let html = await res.text()
     expect(html).toContain('https://ul.example/api/collections/org/notes/push')
     expect(html).toContain('https://ul.example/llms.txt')
