@@ -14,63 +14,48 @@ import { TokenLink, useShareToken, withToken } from '~/lib/share-token'
  * whichever route is rendering.
  */
 
-export function VersionInfoBar({
-  version,
-  typeCount,
-  showMessage = true,
-}: {
-  version: any
-  typeCount: number
-  showMessage?: boolean
-}) {
+export function VersionInfoBar({ version, typeCount }: { version: any; typeCount: number }) {
   const versionArkPath: string | null = version.ark ? new URL(version.ark).pathname : null
   return (
-    <>
-      {showMessage && version.message ? (
-        <p className="text-ink-muted mb-4 text-sm">{version.message}</p>
-      ) : (
-        <div className="mb-4" />
-      )}
-      <div className="text-ink-muted border-rule bg-parchment-dark rounded-surface mb-6 flex flex-wrap items-center justify-between gap-y-1 border px-4 py-2.5 text-xs">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span>
-            <strong className="text-ink">{version.recordCount.toLocaleString('en-US')}</strong>{' '}
-            {version.recordCount === 1 ? 'record' : 'records'}
-          </span>
-          <span>
-            <strong className="text-ink">{version.assetCount.toLocaleString('en-US')}</strong>{' '}
-            {version.assetCount === 1 ? 'asset' : 'assets'}
-          </span>
-          <span>
-            <strong className="text-ink">{formatBytes(version.totalBytes)}</strong> total
-          </span>
-          <span>
-            <strong className="text-ink">{typeCount}</strong> {typeCount === 1 ? 'type' : 'types'}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          {version.pushedByName && (
-            <span>
-              by <strong className="text-ink">{version.pushedByName}</strong>
-            </span>
-          )}
-          {version.appId && (
-            <span>
-              via <strong className="text-ink">{version.appId}</strong>
-            </span>
-          )}
-          <span>{formatDate(version.createdAt)}</span>
-          <code className="text-ink-muted font-mono text-[11px]" title={prefixedHash(version.hash)}>
-            {shortHash(version.hash, 12)}
-          </code>
-          {versionArkPath && (
-            <Link to={versionArkPath} className="text-link font-mono text-[11px] hover:underline">
-              {versionArkPath.slice(1)}
-            </Link>
-          )}
-        </div>
+    <div className="text-ink-muted border-rule bg-parchment-dark rounded-surface mb-6 flex flex-wrap items-center justify-between gap-y-1 border px-4 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span>
+          <strong className="text-ink">{version.recordCount.toLocaleString('en-US')}</strong>{' '}
+          {version.recordCount === 1 ? 'record' : 'records'}
+        </span>
+        <span>
+          <strong className="text-ink">{version.assetCount.toLocaleString('en-US')}</strong>{' '}
+          {version.assetCount === 1 ? 'asset' : 'assets'}
+        </span>
+        <span>
+          <strong className="text-ink">{formatBytes(version.totalBytes)}</strong> total
+        </span>
+        <span>
+          <strong className="text-ink">{typeCount}</strong> {typeCount === 1 ? 'type' : 'types'}
+        </span>
       </div>
-    </>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {version.pushedByName && (
+          <span>
+            by <strong className="text-ink">{version.pushedByName}</strong>
+          </span>
+        )}
+        {version.appId && (
+          <span>
+            via <strong className="text-ink">{version.appId}</strong>
+          </span>
+        )}
+        <span>{formatDate(version.createdAt)}</span>
+        <code className="text-ink-muted font-mono text-[11px]" title={prefixedHash(version.hash)}>
+          {shortHash(version.hash, 12)}
+        </code>
+        {versionArkPath && (
+          <Link to={versionArkPath} className="text-link font-mono text-[11px] hover:underline">
+            {versionArkPath.slice(1)}
+          </Link>
+        )}
+      </div>
+    </div>
   )
 }
 
