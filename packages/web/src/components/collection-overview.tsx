@@ -50,7 +50,9 @@ export default function CollectionOverviewBody({
 }) {
   const readmeHtml = useMemo(() => {
     const meta = version?.metadata as Record<string, unknown> | null | undefined
-    const source = (meta?.readme as string) || version?.message || null
+    // Metadata is the writer's own: a readme may be any JSON value.
+    const readme = typeof meta?.readme === 'string' ? meta.readme : null
+    const source = readme || version?.message || null
     return source ? renderMarkdown(source) : null
   }, [version])
 
@@ -70,8 +72,11 @@ export default function CollectionOverviewBody({
   const versionArkPath: string | null = version?.ark ? new URL(version.ark).pathname : null
 
   const meta = version?.metadata as Record<string, unknown> | null | undefined
-  const description = (meta?.description as string) || data.description
-  const tags = Array.isArray(meta?.tags) ? (meta.tags as string[]) : []
+  const description =
+    typeof meta?.description === 'string' && meta.description ? meta.description : data.description
+  const tags = Array.isArray(meta?.tags)
+    ? meta.tags.filter((t): t is string => typeof t === 'string')
+    : []
 
   return (
     <div className="grid grid-cols-1 gap-8 md:grid-cols-[1fr_260px]">

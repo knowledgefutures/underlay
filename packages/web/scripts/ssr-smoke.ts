@@ -873,6 +873,22 @@ try {
       console.log(`ok   ${label}  ${r.status}  ${body.length} bytes`)
     }
   }
+
+  // Metadata fields can be any JSON value: the page shows without the odd ones.
+  const edit = await call(
+    `${base}/metadata`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ readme: { a: 1 }, description: [{ b: 2 }], tags: [{ c: 3 }, 'kept'] }),
+    },
+    'u1',
+  )
+  const odd = await call('/org/authors')
+  if (!edit.ok || odd.status !== 200 || !(await odd.text()).includes('kept')) {
+    failures++
+    console.log(`FAIL odd metadata: edit ${edit.status}, page ${odd.status}`)
+  } else console.log('ok   odd metadata')
 } finally {
   await rm(dir, { recursive: true, force: true })
 }
