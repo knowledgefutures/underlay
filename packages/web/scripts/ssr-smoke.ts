@@ -68,6 +68,7 @@ try {
       profile: async (userId) =>
         userId === 'steward' ? { name: 'Steward', image: null, role: 'admin' } : null,
       role: async (userId) => (userId === 'steward' ? 'admin' : null),
+      address: async () => undefined,
       orgs: async () => [],
       entitled: async () => false,
       isConsoleCall: async () => false,

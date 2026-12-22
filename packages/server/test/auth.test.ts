@@ -455,6 +455,7 @@ describe('KF org links on organizations', () => {
     const kf = {
       profile: async () => null,
       role: async () => null,
+      address: async () => undefined,
       orgs: async () => [],
       entitled: async (_u: string, id: string) => id === 'kf-mine',
       isConsoleCall: async () => false,

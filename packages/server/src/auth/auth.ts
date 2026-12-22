@@ -20,6 +20,7 @@ import { and, eq, ne } from 'drizzle-orm'
 import type { Principal } from '../api/access.js'
 import type { Authenticate } from '../app.js'
 import * as schema from '../db/schema.js'
+import { freeAddress } from '../lib/addresses.js'
 import { applyPendingMembers } from '../lib/pending-members.js'
 import { validateOrgSlug } from '../lib/slug.js'
 import type { Db, Ports } from '../ports.js'
@@ -91,11 +92,15 @@ export function createAuth(
             // KF Auth is where name, email and picture change: take them at every
             // sign-in, or an invitation to someone's new address never matches.
             overrideUserInfo: true,
-            mapProfileToUser: (profile) => ({
-              name: profile.name ?? profile.email?.split('@')[0] ?? 'User',
-              email: profile.email,
-              image: profile.picture ?? null,
-            }),
+            mapProfileToUser: async (profile) => {
+              if (profile.email)
+                await freeAddress(db, kf, profile.email, String(profile.sub ?? profile.id))
+              return {
+                name: profile.name ?? profile.email?.split('@')[0] ?? 'User',
+                email: profile.email,
+                image: profile.picture ?? null,
+              }
+            },
           },
         ],
       }),
@@ -181,6 +186,22 @@ export function createAuth(
       },
       account: {
         create: {
+          // An account here has one KF user: only one with none yet (from v1) is linked.
+          before: async (account) => {
+            const [other] = await db
+              .select({ id: schema.account.id })
+              .from(schema.account)
+              .where(
+                and(
+                  eq(schema.account.userId, account.userId),
+                  eq(schema.account.providerId, account.providerId),
+                  ne(schema.account.accountId, account.accountId),
+                ),
+              )
+              .limit(1)
+            if (other)
+              throw new APIError('CONFLICT', { message: 'Linked to another KF Auth account' })
+          },
           after: async (account) => {
             // One account per provider per user (v1).
             await db
@@ -208,7 +229,7 @@ export function createAuth(
                 .from(schema.user)
                 .where(eq(schema.user.id, session.userId))
                 .limit(1)
-              if (u?.email) await applyPendingMembers(db, session.userId, u.email)
+              if (u?.email) await applyPendingMembers(db, kf, session.userId, u.email)
             } catch (err) {
               console.error('[pending-members]', err)
             }
