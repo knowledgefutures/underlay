@@ -25,6 +25,11 @@ describe('renderMarkdown', () => {
     ['- a\n', 200_000],
     ['a|b\n-|-\n', 200_000],
     ['a\n', 20_000],
+    ['!', 400_000],
+    ['>- a\nb\n', 400_000],
+    ['>- a\n>\n>- b\nc\n', 400_000],
+    ['> a\nb\n', 400_000],
+    ['>>    a\n\t- a\n', 400_000],
   ])('renders %j repeated in good time', (part, length) => {
     for (const start of ['', '- ', 'a\n', 'www.a']) {
       const source = start + part.repeat(length / part.length)
@@ -52,6 +57,21 @@ describe('renderMarkdown', () => {
     const section =
       '## Title\n\nSome *text* with a [link](/a), `code`, and **more**.\n\n- one\n- two\n\n'
     expect(renderMarkdown(section.repeat(1_500))).toMatch(/^<h2>Title<\/h2>/)
+  })
+
+  it('renders long paragraphs of references, names, and links', () => {
+    const lines = (n: number, line: (i: number) => string, by = '\n') =>
+      Array.from({ length: n }, (_, i) => line(i)).join(by)
+    for (const source of [
+      lines(
+        300,
+        (i) =>
+          `[${i}] Doe, J., & *Roe*, A. (2020). *Some Journal*, 12(3). https://doi.org/10.1/${i}`,
+      ),
+      lines(500, (i) => `[Person ${i}](https://orcid.org/${i})`, ', '),
+      lines(500, () => 'Some *text* with a_field_name, `code`, and **more**.', ' '),
+    ])
+      expect(renderMarkdown(source)).toMatch(/^<p>/)
   })
 
   it('keeps Markdown and entities', () => {
