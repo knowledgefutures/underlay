@@ -34,7 +34,7 @@ import {
 } from '../locations/locations.js'
 import { PRIVATE_COLLECTION_ERROR } from '../locations/mirror-v3.js'
 import { collectionMirrors, queueMirrors } from '../locations/mirror.js'
-import { jsonError, requireCollection } from './access.js'
+import { jsonError, keyCannotManage, requireCollection } from './access.js'
 import { isAdmin, membership } from './manage.js'
 
 const str = (v: unknown, max = 512) =>
@@ -261,6 +261,8 @@ export function locationRoutes() {
     const access = await requireCollection(c, 'read')
     if (access instanceof Response) return access
     if (!access.isMember) return jsonError(c, 404, 'Collection not found')
+    const refused = keyCannotManage(c)
+    if (refused) return refused
     const { db } = c.var.ports
     await collectionMirrors(c.var.ports, access.collection.id)
     const rows = await db

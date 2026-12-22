@@ -52,6 +52,7 @@ import {
   runImport,
   saveImport,
 } from './core/importers.js'
+import { plain } from './core/plain.js'
 import { Remote } from './core/remote.js'
 import {
   listRuns,
@@ -74,10 +75,12 @@ import { pecker } from './tui/pecker.js'
 import { FULL_VERSION, VERSION } from './version.js'
 
 export { FULL_VERSION, VERSION }
-const say = (line = '') => console.log(line)
+/** Print a line as it is: styled by the CLI itself, or data for another program. */
+const print = (line = '') => console.log(line)
+const say = (line = '') => print(plain(line))
 export const env: Env = defaultEnv()
 const ctx = (): Ctx => openCtx(env, say)
-const json = (v: unknown) => say(JSON.stringify(v, null, 2))
+const json = (v: unknown) => print(JSON.stringify(v, null, 2))
 const keepOpt = () =>
   new Option(
     '--keep <keep>',
@@ -146,7 +149,7 @@ function welcome(root: string) {
   for (let i = 0; i < Math.max(bird.length, text.length); i++) {
     const line = bird[i] ?? ''
     const pad = ' '.repeat(Math.max(0, w - visibleWidth(line)))
-    say(`${line}${pad}   ${text[i] ?? ''}`.trimEnd())
+    print(`${line}${pad}   ${text[i] ?? ''}`.trimEnd())
   }
   say()
 }
@@ -1143,7 +1146,7 @@ program
         ...(o.query ? { query: o.query } : {}),
       })
       const rows = o.limit ? t.rows.slice(0, Number(o.limit)) : t.rows
-      for (const r of rows) say(JSON.stringify(r))
+      for (const r of rows) print(JSON.stringify(r))
     },
   )
 program

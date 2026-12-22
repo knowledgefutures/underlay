@@ -9,6 +9,21 @@ afterAll(cleanup)
 
 // u1 is a steward in the fake KF Auth; u2 is not.
 describe('steward and KF summary routes', () => {
+  it('takes a session or an admin key from a steward, to read or to change', async () => {
+    const { call } = await setup()
+    for (const path of ['/api/admin/denylist', '/api/admin/abuse-reports', '/api/admin/cleanup']) {
+      expect((await call(path, { user: 'u1' })).status, path).toBe(200)
+      expect((await call(path, { user: 'u1', key: 'admin' })).status, path).toBe(200)
+      for (const key of ['read', 'write', 'scoped', 'org'])
+        expect((await call(path, { user: 'u1', key })).status, path).toBe(401)
+    }
+    const json = { tags: ['a'] }
+    const put = (key: string) =>
+      call('/api/admin/explore-tags', { method: 'PUT', user: 'u1', key, json })
+    expect((await put('write')).status).toBe(401)
+    expect((await put('admin')).status).toBe(200)
+  })
+
   it('lets only stewards read and set the featured explore lists', async () => {
     const { call, user } = await setup()
     await user('u1')

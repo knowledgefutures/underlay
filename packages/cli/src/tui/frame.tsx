@@ -2,6 +2,7 @@
 import { Box, Text } from 'ink'
 import type { ReactNode } from 'react'
 
+import { plain } from '../core/plain.js'
 import { C, type Key, type Line } from './lines.js'
 
 const lineText = (l: Line) => l.segs.map((s) => s.t).join('')
@@ -51,7 +52,9 @@ export function Frame(props: {
   height: number
   children?: ReactNode
 }) {
-  const { title, keyHint, meta, color, border, width, height, children } = props
+  const { keyHint, color, border, width, height, children } = props
+  const title = plain(props.title)
+  const meta = plain(props.meta ?? '')
   const edge = border ?? C.dim
   const key = keyHint ? `(${keyHint}) ` : ''
   // A title too long for a narrow card is cut short, so its key still shows.

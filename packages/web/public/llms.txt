@@ -56,14 +56,14 @@ expired API key"}; it is never treated as anonymous.
 What a key may do:
 - read: read what its holder may read.
 - write: also publish (push, assets, metadata, fork). Acts as a plain member of the org.
-- admin: keeps its holder's full role (owners and admins may then change visibility, delete,
-  transfer, and manage webhooks, mirrors, and ARK settings). A member's admin key is still a member's.
+- admin: keeps its holder's full role (owners and admins may then change slugs and visibility,
+  delete, transfer, and manage webhooks, mirrors, and ARK settings). A member's admin key is still a member's.
   Changing or deleting an organization, setting its NAAN, and deleting your account also need a
   session or an admin key: an owner's write key gets 403.
 - A key confined to collections (metadata.collectionIds) works only on those collections, and is
   refused on account and organization endpoints and on fork. On its collections it acts as a
-  member whatever its scope: it may push, but visibility, deletion, transfer, webhooks, and
-  mirrors are 403.
+  member whatever its scope: it may push, but slug, visibility, deletion, transfer,
+  webhooks, and mirrors are 403.
 - Declaring a use (see "Declaring Uses") takes a session or a personal key made at
   /settings/keys: a write key declares uses for you alone; declaring one for an organization takes
   an admin key (or session) of its owner or admin. Org keys and confined keys get 403.

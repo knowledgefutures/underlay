@@ -35,6 +35,7 @@ import { isDenied } from '../lib/limits.js'
 import { downloadName, v3PresignDownloads, v3ReadableFiles } from '../v3/files.js'
 import { fileSizes } from '../versions/file-refs.js'
 import { jsonError, requireCollection } from './access.js'
+import { BodyTooLarge, MULTIPART_OVERHEAD, readBytes, readJson } from './body.js'
 
 export function fileRoutes() {
   const app = new Hono<AppEnv>()
@@ -105,8 +106,9 @@ export function fileRoutes() {
   app.post('/:owner/:slug/assets/presign', async (c) => {
     const access = await requireCollection(c, 'read')
     if (access instanceof Response) return access
-    const body = (await c.req.json().catch(() => null)) as { hashes?: unknown } | null
-    if (!Array.isArray(body?.hashes) || body.hashes.length > 500) {
+    const body = await readJson(c, 256 * 1024)
+    if (body instanceof Response) return body
+    if (!Array.isArray(body.hashes) || body.hashes.length > 500) {
       return jsonError(c, 400, '"hashes" must be an array of at most 500 asset hashes')
     }
     // The head's trees and the file rows are read once, not per hash (D1: 1,000 queries).
@@ -137,26 +139,28 @@ export function fileRoutes() {
     if (access instanceof Response) return access
     const hash = cleanHash(c.req.param('hash'))
     if (!isHash(hash)) return jsonError(c, 400, 'Not a sha256 asset hash')
-    const declared = Number(c.req.header('content-length') ?? NaN)
-    if (declared > SMALL_UPLOAD_BYTES) {
+    const type = c.req.header('content-type') ?? 'application/octet-stream'
+    const multipart = type.startsWith('multipart/')
+    let bytes: Uint8Array
+    let mime = type
+    try {
+      bytes = await readBytes(c, SMALL_UPLOAD_BYTES + (multipart ? MULTIPART_OVERHEAD : 0))
+    } catch (err) {
+      if (!(err instanceof BodyTooLarge)) throw err
       return jsonError(
         c,
         413,
         `Uploads through the API are limited to ${SMALL_UPLOAD_BYTES} bytes; use POST .../assets/uploads for larger assets`,
       )
     }
-    const type = c.req.header('content-type') ?? 'application/octet-stream'
-    let bytes: Uint8Array
-    let mime: string
-    if (type.startsWith('multipart/')) {
-      const form = await c.req.parseBody()
-      const file = form.asset
+    if (multipart) {
+      const form = await new Response(bytes as BodyInit, { headers: { 'content-type': type } })
+        .formData()
+        .catch(() => null)
+      const file = form?.getAll('asset').at(-1)
       if (!(file instanceof File)) return jsonError(c, 400, 'No asset in multipart body')
       bytes = new Uint8Array(await file.arrayBuffer())
       mime = file.type
-    } else {
-      bytes = new Uint8Array(await c.req.arrayBuffer())
-      mime = type
     }
     if (bytes.byteLength > SMALL_UPLOAD_BYTES)
       return jsonError(c, 413, `Asset exceeds ${SMALL_UPLOAD_BYTES} bytes`)

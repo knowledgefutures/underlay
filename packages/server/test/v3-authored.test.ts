@@ -91,6 +91,51 @@ async function setup() {
 }
 
 describe.skipIf(!onV3)('v3: commits built by their author', () => {
+  it('checks the patterns of new schemas, and not of one the collection already has', async () => {
+    const { h, user, c, base } = await setup()
+    const overlapping = { type: 'object', properties: { s: { pattern: '^(a|a)+$' } } }
+    const rows = () => [v3.rowFromRecord('Code', v3.SCHEMA_TYPE, overlapping)]
+    const first = await push(
+      h,
+      user,
+      base,
+      c.id,
+      null,
+      [v3.rowFromRecord('Author', v3.SCHEMA_TYPE, Author)],
+      'major',
+    )
+    const refused = await push(h, user, base, c.id, first.built, rows(), 'major')
+    expect(refused.status).toMatchObject({ status: 'failed', error: { error: 'Schemas refused' } })
+
+    // A commit made before patterns were checked, written to the log as it was.
+    const store = h.ports.stores.v3
+    const files = await build(rows())
+    for (const f of files) await store.put(v3.recordKey(f.ref.id), f.bytes)
+    const change = await v3.makeChange(c.id, {
+      files: files.map((f) => f.ref),
+      base: first.built.id,
+      message: 'older',
+    })
+    const older = await v3.buildCommit({
+      collection: c.id,
+      previous: first.built,
+      change,
+      bump: 'major',
+    })
+    await store.put(v3.commitKey(c.id, 2), older.bytes)
+
+    const kept = await push(
+      h,
+      user,
+      base,
+      c.id,
+      older,
+      [...rows(), v3.rowFromRecord('c1', 'Code', { s: 'aa' })],
+      'minor',
+    )
+    expect(kept.status).toMatchObject({ status: 'committed' })
+  })
+
   it('stores the commit unchanged, with a receipt, and the log serves both', async () => {
     const { h, user, c, base } = await setup()
     const first = await push(

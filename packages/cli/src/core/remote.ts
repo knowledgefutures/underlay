@@ -7,6 +7,7 @@ import type { v3 } from '@underlay/protocol'
 
 import { remoteOf, type Settings } from './config.js'
 import { CliError, type Env, type Fetch } from './env.js'
+import { envName } from './keys.js'
 
 type Say = (line: string) => void
 
@@ -163,7 +164,7 @@ export class Remote {
       const why = body?.error ?? res.statusText
       const hint =
         res.status === 401
-          ? ` (sign in: underlay login ${this.name})`
+          ? ` (sign in: underlay login ${this.name}, or set ${envName(this.name)})`
           : res.status === 404 && !this.key
             ? ' (or sign in)'
             : ''

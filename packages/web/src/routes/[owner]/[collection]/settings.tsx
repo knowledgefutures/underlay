@@ -266,6 +266,7 @@ export default function CollectionSettingsPage() {
               type="text"
               id="collSlug"
               value={slugValue}
+              disabled={!isOrgAdmin}
               onChange={(e) =>
                 setSlugValue(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))
               }
@@ -551,7 +552,9 @@ export default function CollectionSettingsPage() {
       >
         <SectionHeading>Transfer Collection</SectionHeading>
         <p className="text-ink-muted mb-3 text-sm">
-          Move this collection to another account you have access to.
+          Move this collection to another account you have access to. Mirrors to this
+          organization&rsquo;s storage end, and webhooks are turned off until you turn them on
+          again.
         </p>
         <form
           onSubmit={async (e: FormEvent) => {

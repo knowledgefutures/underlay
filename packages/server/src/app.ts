@@ -11,6 +11,7 @@ import { adminRoutes } from './api/admin.js'
 import { agentRoutes } from './api/agent.js'
 import { arkRoutes } from './api/ark.js'
 import { avatarRoutes } from './api/avatars.js'
+import { BodyTooLarge, limitJson, MAX_JSON_BYTES, readBytes } from './api/body.js'
 import { cleanupRoutes } from './api/cleanup.js'
 import { cliRoutes } from './api/cli.js'
 import { collectionRoutes } from './api/collections.js'
@@ -18,6 +19,7 @@ import { commitRoutes } from './api/commits.js'
 import { exportRoutes } from './api/export.js'
 import { fileRoutes } from './api/files.js'
 import { imageRoutes } from './api/images.js'
+import { KF_WEBHOOK_PATH, kfWebhookRoutes } from './api/kf-webhooks.js'
 import { linkRoutes } from './api/links.js'
 import { locationRoutes } from './api/locations.js'
 import { manageRoutes } from './api/manage.js'
@@ -144,6 +146,8 @@ export function closedOrgRoute(path: string): string | null {
   return MOVED_ORG_ROUTES[route] ?? 'Not found'
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
 /** Robots that open a page when a person asks an assistant about it, not to crawl or train. */
 const USER_FETCHERS = ['Claude-User', 'ChatGPT-User', 'Perplexity-User', 'MistralAI-User']
 
@@ -151,6 +155,28 @@ export function createApp(setup: Setup) {
   const app = new Hono<AppEnv>()
   /** Requests the page renderer makes to this app in-process, with their page's context. */
   const inProcess = new WeakMap<Request, PageContext>()
+
+  // For every response, unless its route set a stricter one (the agent page). HSTS is for this
+  // host alone, and only where the site is on https.
+  app.use('*', async (c, next) => {
+    await next()
+    if (inProcess.has(c.req.raw)) return
+    const headers: Record<string, string> = {
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
+      'content-security-policy': "frame-ancestors 'self'",
+    }
+    if ((c.var.config?.appUrl ?? c.req.url).startsWith('https://'))
+      headers['strict-transport-security'] = 'max-age=15552000'
+    const missing = Object.entries(headers).filter(([name]) => !c.res.headers.has(name))
+    try {
+      for (const [name, value] of missing) c.res.headers.set(name, value)
+    } catch {
+      // A response with immutable headers (one fetched from elsewhere): copy it.
+      c.res = new Response(c.res.body, c.res)
+      for (const [name, value] of missing) c.res.headers.set(name, value)
+    }
+  })
 
   // Sized org images: public, so before the session is read (api/images.ts).
   app.route(
@@ -167,13 +193,25 @@ export function createApp(setup: Setup) {
     return c.json({ error: 'Rate limit exceeded', statusCode: 429 }, 429)
   })
 
-  app.on(['GET', 'POST'], '/api/auth/*', (c) => {
+  app.on(['GET', 'POST'], '/api/auth/*', async (c) => {
     const closed = closedOrgRoute(c.req.path)
     if (closed) return c.json({ error: closed, statusCode: 404 }, 404)
     const { authHandler } = setup(c)
-    return authHandler
-      ? authHandler(c.req.raw)
-      : c.json({ error: 'Auth is not configured', statusCode: 404 }, 404)
+    if (!authHandler) return c.json({ error: 'Auth is not configured', statusCode: 404 }, 404)
+    if (!c.req.raw.body) return authHandler(c.req.raw)
+    try {
+      const body = await readBytes(c, MAX_JSON_BYTES)
+      const { method, headers } = c.req.raw
+      return await authHandler(new Request(c.req.url, { method, headers, body }))
+    } catch (err) {
+      if (!(err instanceof BodyTooLarge)) throw err
+      return c.json({ error: `Body exceeds ${MAX_JSON_BYTES} bytes`, statusCode: 413 }, 413)
+    }
+  })
+
+  app.use('*', (c, next) => {
+    limitJson(c)
+    return next()
   })
 
   // Pages that moved: the protocol into the docs, the steward hub to /admin.
@@ -271,6 +309,16 @@ export function createApp(setup: Setup) {
     }
   })
 
+  // A session's changes come from this site's own pages; keys are not affected.
+  app.use('*', async (c, next) => {
+    if (c.var.principal?.scope !== 'session' || SAFE_METHODS.has(c.req.method)) return next()
+    const site = c.req.header('sec-fetch-site')
+    const origin = c.req.header('origin')
+    const own = [new URL(c.var.config.appUrl).origin, new URL(c.req.url).origin]
+    if (site ? site === 'same-origin' : !origin || own.includes(origin)) return next()
+    return c.json({ error: 'This request must come from the site itself', statusCode: 403 }, 403)
+  })
+
   app.use('*', async (c, next) => {
     await next()
     if (c.var.config?.deployment !== 'staging') return
@@ -341,10 +389,11 @@ export function createApp(setup: Setup) {
 
   // Request budgets (lib/limits.ts): API calls, pages and ARK alike. The page
   // renderer's in-process API calls are part of the page view that made them,
-  // so they don't count again.
+  // so they don't count again. KF Auth's events don't count: it sends each one once.
   app.use('*', async (c, next) => {
     const limiter = c.var.ports.rateLimit
     if (!limiter || inProcess.has(c.req.raw) || c.req.method === 'OPTIONS') return next()
+    if (c.req.method === 'POST' && c.req.path === KF_WEBHOOK_PATH) return next()
     const p = c.var.principal
     const cost = requestCost(c.req.path)
     const kind = c.req.path.startsWith('/api/') ? 'anon' : 'page'
@@ -424,6 +473,7 @@ export function createApp(setup: Setup) {
   app.route('/', accountRoutes())
   app.route('/', orgMemberRoutes())
   app.route('/', adminRoutes())
+  app.route('/', kfWebhookRoutes())
   app.route('/', cleanupRoutes())
   app.route('/', statsRoutes())
   app.route('/', collectionRoutes())

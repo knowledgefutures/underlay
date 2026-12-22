@@ -85,6 +85,12 @@ export async function addCollection(
     throw new CliError(`${keyOf(ref)} is here already (underlay pull)`)
   const remote = Remote.open(ctx.env, ctx.settings, ref.authority, ctx.say)
   const info = await remote.collection(ref.org, ref.name)
+  v3.checkCollectionId(info.id)
+  // A collection's versions are stored under its id, so two here can't share one
+  // (nor differ in case alone, which many file systems ignore).
+  const id = info.id.toLowerCase()
+  const same = ctx.home.collections().find((c) => c.id.toLowerCase() === id)
+  if (same) throw new CliError(`${keyOf(ref)} is the collection you have as ${keyOf(same)}`)
   // Nothing is written for a collection that can't be followed (a v2 one).
   await remote.checkSyncable(ref.org, ref.name)
   const keep = opts.keep ?? ruleFor(ctx.settings, keyOf(ref)).keep ?? 'all'

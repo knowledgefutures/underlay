@@ -12,7 +12,7 @@
  * A metadata edit is a new version that reuses every set: one root object.
  */
 import { v3 } from '@underlay/protocol'
-import { and, count, eq, sql } from 'drizzle-orm'
+import { and, count, eq, inArray, ne, sql } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
 
 import type { AppEnv } from '../app.js'
@@ -20,6 +20,7 @@ import { fenced } from '../cleanup/fence.js'
 import { isUniqueViolation } from '../db/errors.js'
 import * as schema from '../db/schema.js'
 import { validateCollectionSlug } from '../lib/slug.js'
+import { queueMirrors } from '../locations/mirror.js'
 import { headBase } from '../push/delta.js'
 import { headView, metadataOf } from '../v3/catalog.js'
 import { commitV3Metadata } from '../v3/commit.js'
@@ -146,6 +147,11 @@ export function manageRoutes() {
       set.public = body.public === true
     }
     if (body.slug !== undefined && body.slug !== access.collection.slug) {
+      // The slug is an admin decision too.
+      const refused = keyCannotManage(c)
+      if (refused) return refused
+      if (!isAdmin(access.role))
+        return jsonError(c, 403, 'Only org owners and admins can change the slug')
       const err = validateCollectionSlug(body.slug)
       if (err) return jsonError(c, 422, err)
       const [taken] = await c.var.ports.db
@@ -257,11 +263,37 @@ export function manageRoutes() {
       )
       .limit(1)
     if (taken) return jsonError(c, 409, 'The target org already has a collection with this slug')
-    await c.var.ports.db
-      .update(schema.collections)
-      .set({ organizationId: target.org.id, updatedAt: new Date() })
-      .where(eq(schema.collections.id, access.collection.id))
-    await c.var.ports.jobs.enqueue({ type: 'collection.info', collectionId: access.collection.id })
+    const { db } = c.var.ports
+    const id = access.collection.id
+    // The old owner's mirrors end, and webhooks are off until the new owner turns them on.
+    await db.batch([
+      db
+        .update(schema.collections)
+        .set({ organizationId: target.org.id, updatedAt: new Date() })
+        .where(eq(schema.collections.id, id)),
+      db
+        .delete(schema.placements)
+        .where(
+          and(
+            eq(schema.placements.collectionId, id),
+            eq(schema.placements.role, 'mirror'),
+            inArray(
+              schema.placements.locationId,
+              db
+                .select({ id: schema.storageLocations.id })
+                .from(schema.storageLocations)
+                .where(ne(schema.storageLocations.organizationId, target.org.id)),
+            ),
+          ),
+        ),
+      db
+        .update(schema.collectionWebhooks)
+        .set({ enabled: false, updatedAt: new Date() })
+        .where(eq(schema.collectionWebhooks.collectionId, id)),
+    ])
+    await c.var.ports.jobs.enqueue({ type: 'collection.info', collectionId: id })
+    // The new owner's default mirrors apply from now on.
+    await queueMirrors(c.var.ports, id)
     return c.json({ ok: true, newOwner: target.org.slug })
   })
 

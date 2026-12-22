@@ -111,9 +111,14 @@ export async function memberRole(
   return capRole(p, await heldRole(c.var.ports.db, p, orgId))
 }
 
+/** Whether the caller is signed in, or uses their own unscoped admin key. */
+export function inPerson(p: Principal | null): p is Principal {
+  if (!p || p.orgId || p.onlyOrgId || p.collectionIds) return false
+  return p.scope === 'session' || p.scope === 'admin'
+}
+
 /**
- * Whether the caller is a KF admin acting in person: a session or their own unscoped
- * admin key, not an org's key, one made for an org, or one confined to collections. The cached profile
+ * Whether the caller is a KF admin acting in person (inPerson). The cached profile
  * screens everyone else out without a call to KF Auth; a cached admin is confirmed fresh
  * (kf.role), so a revoked admin is refused at once while KF Auth answers. When it can't
  * (down, or the user's token refused), kf.role falls back to a role read in the last 30 s,
@@ -122,8 +127,7 @@ export async function memberRole(
 async function actsAsKfAdmin(c: Context<AppEnv>): Promise<boolean> {
   const p = c.var.principal
   const kf = c.var.kf
-  if (!p || !kf || p.orgId || p.onlyOrgId || p.collectionIds) return false
-  if (p.scope !== 'session' && p.scope !== 'admin') return false
+  if (!kf || !inPerson(p)) return false
   const { cache, waitUntil } = c.var.ports
   const cached = await kf.profile(p.userId, { cache, waitUntil })
   if (cached?.role !== 'admin') return false

@@ -25,6 +25,7 @@ import type { AppEnv } from '../app.js'
 import { NO_KF_ACCOUNT } from '../auth/auth.js'
 import { isUniqueViolation } from '../db/errors.js'
 import * as schema from '../db/schema.js'
+import { refreshAddress } from '../lib/addresses.js'
 import { deleteOrgAvatars } from '../lib/avatars.js'
 import { validateOrgSlug } from '../lib/slug.js'
 import { forgetUses } from '../uses/uses.js'
@@ -238,6 +239,11 @@ export function accountRoutes() {
     ) {
       return jsonError(c, 404, 'Invitation is invalid or expired.')
     }
+    // The address the invitation went to is still theirs.
+    const address = await refreshAddress(db, c.var.kf, userId)
+    if (address === 'moved') return jsonError(c, 404, 'Invitation is invalid or expired.')
+    if (address === 'unknown')
+      return jsonError(c, 503, 'Your email address could not be confirmed. Try again in a minute.')
     const existing = await roleOfUser(db, inv.invitation.organizationId, userId)
     await db.batch([
       db

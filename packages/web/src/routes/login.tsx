@@ -33,6 +33,8 @@ export default function LoginPage() {
     invalid_state: 'Session expired. Please try again.',
     token_exchange: 'Could not complete sign in. Please try again.',
     userinfo: 'Could not retrieve your profile. Please try again.',
+    unable_to_link_account:
+      'An Underlay account with this email address belongs to another Knowledge Futures account. Email help@underlay.org and we will sort it out.',
   }
 
   return (

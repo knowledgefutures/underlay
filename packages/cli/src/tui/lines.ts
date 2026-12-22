@@ -3,6 +3,8 @@
  * (Underlay Local mockup, Terminal page): a pane is a title, a note, its lines, and its keys.
  */
 
+import { plain } from '../core/plain.js'
+
 /** The mockup's palette: warm text on a dark ground. */
 export const C = {
   fg: '#e9e3d6',
@@ -38,7 +40,7 @@ export interface Line {
 }
 
 export const S = (t: string, c: string = C.fg, b = false, bg?: string): Seg => ({
-  t,
+  t: plain(t),
   c,
   b,
   ...(bg ? { bg } : {}),

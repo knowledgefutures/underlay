@@ -36,8 +36,9 @@ import { type Context, Hono } from 'hono'
 import type { AppEnv } from '../app.js'
 import type { KfInvite, KfInviteResult } from '../auth/kf.js'
 import * as schema from '../db/schema.js'
+import { accountWithAddress, normalizeEmail } from '../lib/addresses.js'
 import { addedEmail, invitationEmail } from '../lib/org-emails.js'
-import { looksLikeEmail, normalizeEmail, userByEmail } from '../lib/pending-members.js'
+import { looksLikeEmail } from '../lib/pending-members.js'
 import { isAdmin, isOrgRole, jsonError, manageRole, memberRole, roleOfUser } from './access.js'
 import { orgBySlug, requireUser } from './accounts.js'
 
@@ -126,10 +127,10 @@ export function orgMemberRoutes() {
       return jsonError(c, 403, 'Only an owner can add an admin')
 
     const { db } = c.var.ports
-    const user = await userByEmail(db, email)
-    if (user) {
-      if (await roleOfUser(db, ctx.org.id, user.id))
-        return c.json({ status: 'already-member', name: user.name })
+    const user = await accountWithAddress(db, c.var.kf, email)
+    if (user && (await roleOfUser(db, ctx.org.id, user.id)))
+      return c.json({ status: 'already-member', name: user.name })
+    if (user?.confirmed) {
       const added = await db
         .insert(schema.member)
         .values({ organizationId: ctx.org.id, userId: user.id, role: role as string })
@@ -139,7 +140,7 @@ export function orgMemberRoutes() {
       if (!added.length) return c.json({ status: 'already-member', name: user.name })
       return c.json({ status: 'added', name: user.name }, 201)
     }
-    // No account here yet: they join when they first sign in with this address.
+    // No account here known to hold it: they join when they next sign in with this address.
     await db
       .insert(schema.pendingMembers)
       .values({ organizationId: ctx.org.id, email, role: role as string, addedBy: ctx.userId })
@@ -364,7 +365,7 @@ export function orgMemberRoutes() {
     if (role === 'owner' && ctx.role !== 'owner')
       return jsonError(c, 403, 'Only an owner can invite an owner')
     const { db } = c.var.ports
-    const user = await userByEmail(db, email)
+    const user = await accountWithAddress(db, c.var.kf, email)
     if (user && (await roleOfUser(db, ctx.org.id, user.id)))
       return jsonError(c, 409, 'They are already a member')
     const pending = await db

@@ -6,6 +6,7 @@ import type { Principal } from '../src/api/access.js'
 import { createApp } from '../src/app.js'
 import type { Kf } from '../src/auth/kf.js'
 import * as schema from '../src/db/schema.js'
+import type { Db } from '../src/ports.js'
 import { type Harness, harness } from './harness.js'
 
 /** A KF Auth stand-in: user u1 belongs to KF org kf-1 and is a steward. */
@@ -13,6 +14,8 @@ export const fakeKf: Kf = {
   profile: async (userId) =>
     userId === 'u1' ? { name: 'Ada KF', image: null, role: 'admin' } : null,
   role: async (userId) => (userId === 'u1' ? 'admin' : null),
+  // KF user `kf-<id>` has the address setup's `user(<id>)` gives them here.
+  address: async (kfId) => ({ email: `${kfId.replace(/^kf-/, '')}@example.org`, verified: true }),
   orgs: async (userId) =>
     userId === 'u1' ? [{ id: 'kf-1', name: 'KF One', slug: 'kf-one', role: 'owner' }] : [],
   entitled: async (userId, id) => userId === 'u1' && id === 'kf-1',
@@ -20,6 +23,10 @@ export const fakeKf: Kf = {
   isConsoleCall: async (token, method, url) =>
     token === 'console-token' && method === 'GET' && url === 'http://test/api/kf/summary',
 }
+
+/** Give a user here the KF user they sign in as. */
+export const linkKf = (db: Db, userId: string, accountId = `kf-${userId}`) =>
+  db.insert(schema.account).values({ userId, accountId, providerId: 'kf-auth' })
 
 /**
  * The harness's ports behind an app that knows sessions and keys (and `fakeKf`, unless
@@ -84,6 +91,7 @@ export async function setup(opts: { kf?: (h: Harness) => Kf | Promise<Kf> } = {}
   /** A user `<id>`, in no org (add memberships with h.member). */
   const user = async (id: string) => {
     await db.insert(schema.user).values({ id, name: id, email: `${id}@example.org` })
+    await linkKf(db, id)
     return id
   }
   return { h, call, db, user }

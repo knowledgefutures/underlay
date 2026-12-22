@@ -68,6 +68,7 @@ try {
       profile: async (userId) =>
         userId === 'steward' ? { name: 'Steward', image: null, role: 'admin' } : null,
       role: async (userId) => (userId === 'steward' ? 'admin' : null),
+      address: async () => undefined,
       orgs: async () => [],
       entitled: async () => false,
       isConsoleCall: async () => false,
@@ -368,6 +369,7 @@ try {
       has: ['/org/authors/v/1.0.0/records/Author/ada'],
     },
     { path: '/org/authors/v/v1.0.0', status: 302, location: '/org/authors/v/1.0.0' },
+    { path: '/%2Fexample.org/authors/v/v1.0.0', status: 302, location: '/' },
     { path: '/org/authors/schemas', status: 200, has: ['Author', 'born', 'integer'] },
     { path: '/org/authors/assets', status: 200, has: ['Assets — org/authors', 'No assets'] },
     { path: '/org/authors/v/1.0.0/assets', status: 200, has: ['Assets 1.0.0 — org/authors'] },
@@ -873,6 +875,22 @@ try {
       console.log(`ok   ${label}  ${r.status}  ${body.length} bytes`)
     }
   }
+
+  // Metadata fields can be any JSON value: the page shows without the odd ones.
+  const edit = await call(
+    `${base}/metadata`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ readme: { a: 1 }, description: [{ b: 2 }], tags: [{ c: 3 }, 'kept'] }),
+    },
+    'u1',
+  )
+  const odd = await call('/org/authors')
+  if (!edit.ok || odd.status !== 200 || !(await odd.text()).includes('kept')) {
+    failures++
+    console.log(`FAIL odd metadata: edit ${edit.status}, page ${odd.status}`)
+  } else console.log('ok   odd metadata')
 } finally {
   await rm(dir, { recursive: true, force: true })
 }

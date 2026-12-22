@@ -10,6 +10,7 @@ import { MAX_WEBHOOKS } from '../src/api/webhooks.js'
 import * as schema from '../src/db/schema.js'
 import { applyPendingMembers } from '../src/lib/pending-members.js'
 import { cleanup, type Harness, harness } from './harness.js'
+import { fakeKf, linkKf, setup as setupKf } from './kf-app.js'
 
 afterAll(cleanup)
 
@@ -108,13 +109,15 @@ describe('hackathon audit fixes', () => {
   })
 
   it('keeps one membership a person per org (Q4)', async () => {
-    const { h } = await setup()
+    const { h, call } = await setupKf()
+    await h.member('u1')
     await h.ports.db
       .insert(schema.user)
       .values({ id: 'bea', name: 'Bea', email: 'bea@example.org' })
+    await linkKf(h.ports.db, 'bea')
     const adds = await Promise.all(
       [1, 2, 3].map(() =>
-        h.request('/api/accounts/org/members', {
+        call('/api/accounts/org/members', {
           method: 'POST',
           user: 'u1',
           json: { email: 'bea@example.org' },
@@ -131,7 +134,7 @@ describe('hackathon audit fixes', () => {
     await h.ports.db
       .insert(schema.pendingMembers)
       .values({ organizationId: 'org1', email: 'bea@example.org', role: 'admin', addedBy: 'u1' })
-    await applyPendingMembers(h.ports.db, 'bea', 'bea@example.org')
+    await applyPendingMembers(h.ports.db, fakeKf, 'bea', 'bea@example.org')
     expect(
       await h.ports.db
         .select()
@@ -142,13 +145,12 @@ describe('hackathon audit fixes', () => {
 
   it('refuses a schema with a backtracking pattern (S1)', async () => {
     const { h, base } = await setup()
-    const slow = {
-      type: 'object',
-      properties: { s: { type: 'string', pattern: '^(a+)+$' } },
+    for (const pattern of ['^(a+)+$', '^(a|a)+$']) {
+      const slow = { type: 'object', properties: { s: { type: 'string', pattern } } }
+      const refused = await open(h, base, { base: null, schemas: { Book, Slow: slow } })
+      expect(refused.status).toBe(422)
+      expect((await json(refused)).error).toMatch(/Schema "Slow" has a "pattern" that can match/)
     }
-    const refused = await open(h, base, { base: null, schemas: { Book, Slow: slow } })
-    expect(refused.status).toBe(422)
-    expect((await json(refused)).error).toMatch(/Schema "Slow" has a "pattern" that nests/)
     const fine = await open(h, base, {
       base: null,
       schemas: { Book, Date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } },

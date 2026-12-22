@@ -74,7 +74,7 @@ describe('schemas', () => {
     },
   )
 
-  it('lets only stewards remove a label, with a session or a non-read key', async () => {
+  it('lets only stewards remove a label, with a session or an admin key', async () => {
     const { call, db, user } = await setup()
     await user('u1') // a steward in the fake KF Auth
     await user('u2')
@@ -93,11 +93,12 @@ describe('schemas', () => {
     // Anyone can mint an admin key: it doesn't make them a steward.
     expect((await remove('u2', 'admin')).status).toBe(403)
     expect((await remove('u2')).status).toBe(403)
-    // A steward's read key, or a key confined to a collection or owned by an org, isn't enough.
+    // A steward's read or write key, or a key confined to a collection or owned by an org, isn't enough.
     expect((await remove('u1', 'read')).status).toBe(401)
+    expect((await remove('u1', 'write')).status).toBe(401)
     expect((await remove('u1', 'scoped')).status).toBe(401)
     expect(await labels()).toBe(1)
-    expect((await remove('u1', 'write')).status).toBe(200)
+    expect((await remove('u1', 'admin')).status).toBe(200)
     expect(await labels()).toBe(0)
     await db.insert(schema.schemaLabels).values({ schemaHash: hash, label: 'person' })
     expect((await remove('u1')).status).toBe(200)

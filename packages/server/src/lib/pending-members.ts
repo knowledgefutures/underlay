@@ -1,42 +1,39 @@
 /**
  * Adding people to an org by email, without an invitation to accept.
  *
- * Someone with an account here joins at once. Anyone else is remembered in
+ * Someone whose account here holds the address (lib/addresses.ts) joins at once. Anyone
+ * else is remembered in
  * `pending_members` and joins the first time they sign in with that address
  * (auth.ts calls applyPendingMembers when a session starts). Addresses are
  * matched lower case, as invitations are.
  */
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 
+import type { Kf } from '../auth/kf.js'
 import * as schema from '../db/schema.js'
 import type { Db } from '../ports.js'
-
-export const normalizeEmail = (email: string) => email.trim().toLowerCase()
+import { normalizeEmail, refreshAddress } from './addresses.js'
 
 /** A plausible address: something@something.tld, no spaces. */
 export const looksLikeEmail = (email: string) =>
   email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 
-/** The account here with this address, if any. */
-export async function userByEmail(db: Db, email: string) {
-  const [u] = await db
-    .select({ id: schema.user.id, name: schema.user.name })
-    .from(schema.user)
-    .where(sql`lower(${schema.user.email}) = ${normalizeEmail(email)}`)
-    .limit(1)
-  return u ?? null
-}
-
 /**
  * Make the user a member of every org that added their address, then forget those
  * adds. An org they already belong to keeps the role they have.
  */
-export async function applyPendingMembers(db: Db, userId: string, email: string): Promise<number> {
+export async function applyPendingMembers(
+  db: Db,
+  kf: Pick<Kf, 'address'> | null | undefined,
+  userId: string,
+  email: string,
+): Promise<number> {
   const pending = await db
     .select()
     .from(schema.pendingMembers)
     .where(eq(schema.pendingMembers.email, normalizeEmail(email)))
   if (!pending.length) return 0
+  if ((await refreshAddress(db, kf, userId)) === 'moved') return 0
   const orgIds = pending.map((p) => p.organizationId)
   const existing = await db
     .select({ organizationId: schema.member.organizationId })

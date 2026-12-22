@@ -5,7 +5,7 @@ import type { KfInvite, KfInviteResult } from '../src/auth/kf.js'
 import * as schema from '../src/db/schema.js'
 import { applyPendingMembers } from '../src/lib/pending-members.js'
 import { cleanup } from './harness.js'
-import { fakeKf, setup } from './kf-app.js'
+import { fakeKf, linkKf, setup } from './kf-app.js'
 
 afterAll(cleanup)
 
@@ -31,6 +31,7 @@ async function org(answer: KfInviteResult = { ok: true, status: 201 }) {
     await db.insert(schema.member).values({ organizationId: 'org1', userId: id, role })
   }
   await db.insert(schema.user).values({ id: 'bea', name: 'Bea', email: 'Bea@Example.org' })
+  await linkKf(db, 'bea')
   const add = (u: string, json: unknown, key?: string) =>
     s.call('/api/accounts/org/members', { method: 'POST', user: u, json, ...(key ? { key } : {}) })
   const roleOf = async (userId: string) =>
@@ -138,11 +139,11 @@ describe('adding members by email', () => {
     await db
       .insert(schema.user)
       .values({ id: 'np', name: 'New Person', email: 'new.person@example.org' })
-    expect(await applyPendingMembers(db, 'np', 'NEW.PERSON@example.org')).toBe(1)
+    expect(await applyPendingMembers(db, fakeKf, 'np', 'NEW.PERSON@example.org')).toBe(1)
     expect(await roleOf('np')).toBe('member')
     expect(await db.select().from(schema.pendingMembers)).toEqual([])
     // A second sign-in changes nothing.
-    expect(await applyPendingMembers(db, 'np', 'new.person@example.org')).toBe(0)
+    expect(await applyPendingMembers(db, fakeKf, 'np', 'new.person@example.org')).toBe(0)
   })
 
   it('keeps the role someone already has when a pending add arrives for them', async () => {
@@ -152,7 +153,7 @@ describe('adding members by email', () => {
     await db
       .insert(schema.pendingMembers)
       .values({ organizationId: 'org1', email: 'x@example.org', role: 'member' })
-    expect(await applyPendingMembers(db, 'x', 'x@example.org')).toBe(0)
+    expect(await applyPendingMembers(db, fakeKf, 'x', 'x@example.org')).toBe(0)
     expect(await roleOf('x')).toBe('admin')
     expect(await db.select().from(schema.pendingMembers)).toEqual([])
   })
