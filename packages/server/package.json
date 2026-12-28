@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@better-auth/api-key": "^1.6.11",
-    "@hono/node-server": "^1.19.14",
+    "@hono/node-server": "^2.1.6",
     "@libsql/client": "^0.18.0",
     "@underlay/protocol": "workspace:*",
     "@underlay/web": "workspace:*",
