@@ -159,14 +159,16 @@ export default function SettingsLayout({
 }) {
   const location = useLocation()
   const { currentUser } = useAppContext()
-  groups = groups.map((g) => ({
-    ...g,
-    items: g.items.filter(
-      (i) =>
-        (!i.adminOf || canManage(orgRoleOf(currentUser, i.adminOf).member)) &&
-        (!i.memberOf || orgRoleOf(currentUser, i.memberOf).member !== null),
-    ),
-  }))
+  groups = groups
+    .map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (i) =>
+          (!i.adminOf || canManage(orgRoleOf(currentUser, i.adminOf).member)) &&
+          (!i.memberOf || orgRoleOf(currentUser, i.memberOf).member !== null),
+      ),
+    }))
+    .filter((g) => g.items.length > 0)
   const anchorIds = groups.flatMap((g) =>
     g.items.filter((i) => i.to.startsWith('#')).map((i) => i.to.slice(1)),
   )

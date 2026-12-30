@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useRevalidator } from 'react-router'
 
 import SettingsLayout, { orgSettingsRail } from '~/components/SettingsLayout'
 import { Alert, Badge, Button, Input } from '~/components/ui'
@@ -33,6 +33,7 @@ async function errorOf(res: Response, fallback: string): Promise<string> {
 export default function OwnerSettingsMembers() {
   const { owner } = useParams()
   const { currentUser } = useAppContext()
+  const revalidator = useRevalidator()
 
   // What to show; the roster says what the server decided (`viewer`), and the server
   // checks every change. A KF admin manages it as an owner without being a member.
@@ -124,7 +125,9 @@ export default function OwnerSettingsMembers() {
       problems.push(`Added, but the sign-in email didn't go out to ${unsent.join(', ')}`)
     if (parts.length) setSuccess(parts.join(' '))
     if (problems.length) setError(problems.join('; '))
-    await Promise.all([loadRoster(owner), loadPendingAdds(owner)])
+    // The signed-in context too: a KF admin may have added themselves, and their membership
+    // decides the settings menu.
+    await Promise.all([loadRoster(owner), loadPendingAdds(owner), revalidator.revalidate()])
   }
 
   async function handleRemovePendingAdd(id: string) {

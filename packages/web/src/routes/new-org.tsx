@@ -51,7 +51,8 @@ export default function NewOrg() {
       if (err) {
         setError(err.message ?? 'Failed to create organization')
       } else if (data) {
-        navigate(`/${slug}`)
+        // A full load: the signed-in context, with the memberships, loads once per page load.
+        window.location.href = `/${slug}`
       }
     } finally {
       setSubmitting(false)
